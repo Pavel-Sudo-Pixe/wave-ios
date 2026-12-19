@@ -1,0 +1,272 @@
+import { test, afterEach } from "node:test";
+import assert from "node:assert/strict";
+
+const WORKER_URL = new URL("../worker/index.js", import.meta.url).href;
+const ORIGINAL_FETCH = globalThis.fetch;
+const OLD_ID = "a".repeat(32);
+const VALID_ID = "b".repeat(32);
+const TRACK_ID = "123";
+const BASE = "https://wave.test";
+
+let loadCount = 0;
+// Each test gets a fresh module instance so the in-isolate caches start empty.
+async function loadWorker() {
+  loadCount += 1;
+  return (await import(WORKER_URL + "?case=" + loadCount)).default;
+}
+
+function fakeKV(initial = {}) {
+  const store = new Map(Object.entries(initial));
+  const puts = [];
+  return {
+    store,
+    puts,
+    async get(key) { return store.has(key) ? store.get(key) : null; },
+    async put(key, value, options) { store.set(key, value); puts.push({ key, value, options }); }
+  };
+}
+
+const AUDIO_BYTES = Buffer.from(Array.from({ length: 100 }, (_, i) => i));
+
+// Fake SoundCloud. `options.acceptedId` is the only client_id the API accepts.
+function installSoundCloud(options = {}) {
+  const acceptedId = options.acceptedId || VALID_ID;
+  const calls = [];
+  const cdnMode = options.cdnMode || "range";
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(typeof input === "string" ? input : input.url);
+    const headers = new Headers(init.headers || {});
+    calls.push({ url: url.toString(), method: init.method || "GET", redirect: init.redirect, headers });
+
+    if (url.hostname === "soundcloud.com") {
+      if (options.homepageStatus && options.homepageStatus !== 200) {
+        return new Response("down", { status: options.homepageStatus });
+      }
+      return new Response(`<script>window.cfg = {client_id: "${acceptedId}"};</script>`, {
+        status: 200, headers: { "Content-Type": "text/html" }
+      });
+    }
+
+    if (url.hostname === "api-v2.soundcloud.com" && url.pathname === "/tracks/" + TRACK_ID) {
+      if (options.apiThrows) throw new TypeError("socket hang up");
+      if (url.searchParams.get("client_id") !== acceptedId) {
+        return new Response("{}", { status: 401, headers: { "Content-Type": "application/json" } });
+      }
+      return Response.json({
+        streamable: true, access: "playable", track_authorization: "auth",
+        media: { transcodings: [{ format: { protocol: "progressive", mime_type: "audio/mpeg" },
+          url: "https://api-v2.soundcloud.com/media/progressive" },
+        { format: { protocol: "hls", mime_type: "audio/mpeg" },
+          url: "https://api-v2.soundcloud.com/media/hls" }] }
+      });
+    }
+
+    if (url.hostname === "api-v2.soundcloud.com" && url.pathname === "/media/progressive") {
+      return Response.json({ url: "https://cf-media.sndcdn.com/audio.mp3?sig=1" });
+    }
+
+    if (url.hostname === "api-v2.soundcloud.com" && url.pathname === "/media/hls") {
+      return Response.json({ url: "https://cf-media.sndcdn.com/playlist.m3u8?sig=1" });
+    }
+
+    if (url.hostname === "cf-media.sndcdn.com" && url.pathname === "/playlist.m3u8") {
+      return new Response("#EXTM3U\n#EXT-X-MAP:URI=\"https://cf-media.sndcdn.com/init.mp4\"\n#EXTINF:10,\nhttps://cf-media.sndcdn.com/seg1.ts?sig=2\n#EXT-X-ENDLIST\n", {
+        status: 200, headers: { "Content-Type": "application/vnd.apple.mpegurl" } });
+    }
+
+    if (url.hostname === "cf-media.sndcdn.com") {
+      if (cdnMode === "fail") return new Response("nope", { status: 500 });
+      const range = headers.get("Range");
+      if (cdnMode === "full" || !range) {
+        return new Response(AUDIO_BYTES, { status: 200, headers: {
+          "Content-Type": "audio/mpeg", "Content-Length": String(AUDIO_BYTES.length) } });
+      }
+      const match = /^bytes=(\d+)-(\d+)$/.exec(range);
+      const start = Number(match[1]);
+      const end = Number(match[2]);
+      const slice = AUDIO_BYTES.subarray(start, end + 1);
+      return new Response(slice, { status: 206, headers: {
+        "Content-Type": "audio/mpeg",
+        "Content-Length": String(slice.length),
+        "Content-Range": `bytes ${start}-${end}/${AUDIO_BYTES.length}`
+      } });
+    }
+
+    return new Response("unexpected " + url, { status: 599 });
+  };
+  return calls;
+}
+
+function fakeAssets() {
+  return { fetch: async () => new Response("asset", { status: 200 }) };
+}
+
+afterEach(() => {
+  globalThis.fetch = ORIGINAL_FETCH;
+});
+
+async function expect503(response) {
+  assert.equal(response.status, 503);
+  assert.match(response.headers.get("Content-Type"), /^application\/json/);
+  const body = await response.json();
+  assert.equal(typeof body.error, "string");
+  assert.equal(typeof body.message, "string");
+  return body;
+}
+
+test("network failure to api-v2.soundcloud.com returns 503 JSON, not a thrown error", async () => {
+  const worker = await loadWorker();
+  installSoundCloud({ apiThrows: true });
+  const env = { ASSETS: fakeAssets(), CLIENT_ID_CACHE: fakeKV({ client_id: VALID_ID }) };
+  const response = await worker.fetch(new Request(`${BASE}/api/stream/${TRACK_ID}?client_id=${VALID_ID}`), env);
+  const body = await expect503(response);
+  assert.equal(body.error, "soundcloud_unreachable");
+});
+
+test("non-2xx from SoundCloud API returns 503 JSON on the generic proxy", async () => {
+  const worker = await loadWorker();
+  globalThis.fetch = async () => new Response("missing", { status: 404 });
+  const env = { ASSETS: fakeAssets() };
+  const response = await worker.fetch(new Request(`${BASE}/api/tracks/9`), env);
+  const body = await expect503(response);
+  assert.equal(body.error, "soundcloud_http_error");
+  assert.match(body.message, /404/);
+});
+
+test("client_id scrape failure from the homepage returns 503", async () => {
+  const worker = await loadWorker();
+  installSoundCloud({ homepageStatus: 500 });
+  const env = { ASSETS: fakeAssets(), CLIENT_ID_CACHE: fakeKV() };
+  await expect503(await worker.fetch(new Request(`${BASE}/api/client-id`), env));
+});
+
+test("client_id is scraped once, stored in KV with a 3 hour TTL, then served from KV", async () => {
+  const worker = await loadWorker();
+  const calls = installSoundCloud();
+  const kv = fakeKV();
+  const env = { ASSETS: fakeAssets(), CLIENT_ID_CACHE: kv };
+
+  const first = await worker.fetch(new Request(`${BASE}/api/client-id`), env);
+  assert.equal(first.status, 200);
+  assert.deepEqual(await first.json(), { client_id: VALID_ID });
+  assert.equal(kv.puts.length, 1);
+  assert.equal(kv.puts[0].key, "client_id");
+  assert.equal(kv.puts[0].value, VALID_ID);
+  assert.equal(kv.puts[0].options.expirationTtl, 3 * 60 * 60);
+
+  const scrapesBefore = calls.filter(c => c.url === "https://soundcloud.com/").length;
+  const second = await worker.fetch(new Request(`${BASE}/api/client-id`), env);
+  assert.deepEqual(await second.json(), { client_id: VALID_ID });
+  assert.equal(calls.filter(c => c.url === "https://soundcloud.com/").length, scrapesBefore);
+});
+
+test("a cached client_id that SoundCloud still accepts is not re-scraped on stream requests", async () => {
+  const worker = await loadWorker();
+  const calls = installSoundCloud();
+  const env = { ASSETS: fakeAssets(), CLIENT_ID_CACHE: fakeKV({ client_id: VALID_ID }) };
+  const response = await worker.fetch(new Request(`${BASE}/api/stream/${TRACK_ID}?client_id=${VALID_ID}`), env);
+  assert.equal(response.status, 200);
+  assert.equal(calls.filter(c => c.url === "https://soundcloud.com/").length, 0);
+});
+
+test("SoundCloud 401 for the cached client_id triggers one re-scrape and the stream succeeds", async () => {
+  const worker = await loadWorker();
+  const calls = installSoundCloud();
+  const kv = fakeKV({ client_id: OLD_ID });
+  const env = { ASSETS: fakeAssets(), CLIENT_ID_CACHE: kv };
+  const response = await worker.fetch(new Request(`${BASE}/api/stream/${TRACK_ID}?client_id=${OLD_ID}`), env);
+  assert.equal(response.status, 200);
+  assert.equal(calls.filter(c => c.url === "https://soundcloud.com/").length, 1);
+  assert.equal(kv.store.get("client_id"), VALID_ID);
+  assert.equal(kv.puts[0].options.expirationTtl, 3 * 60 * 60);
+});
+
+test("client_id is used from KV when the request does not carry one", async () => {
+  const worker = await loadWorker();
+  installSoundCloud();
+  const env = { ASSETS: fakeAssets(), CLIENT_ID_CACHE: fakeKV({ client_id: VALID_ID }) };
+  const response = await worker.fetch(new Request(`${BASE}/api/stream/${TRACK_ID}`), env);
+  assert.equal(response.status, 200);
+});
+
+test("without the KV binding the client_id is cached in memory", async () => {
+  const worker = await loadWorker();
+  const calls = installSoundCloud();
+  const env = { ASSETS: fakeAssets() };
+  await (await worker.fetch(new Request(`${BASE}/api/client-id`), env)).json();
+  const second = await (await worker.fetch(new Request(`${BASE}/api/client-id`), env)).json();
+  assert.deepEqual(second, { client_id: VALID_ID });
+  assert.equal(calls.filter(c => c.url === "https://soundcloud.com/").length, 1);
+});
+
+test("audio proxy forwards Range, follows redirects in the Worker and returns 206 headers", async () => {
+  const worker = await loadWorker();
+  const calls = installSoundCloud();
+  const env = { ASSETS: fakeAssets(), CLIENT_ID_CACHE: fakeKV({ client_id: VALID_ID }) };
+  const response = await worker.fetch(new Request(`${BASE}/api/stream/${TRACK_ID}?client_id=${VALID_ID}`, {
+    headers: { Range: "bytes=10-19" }
+  }), env);
+  assert.equal(response.status, 206);
+  assert.equal(response.headers.get("Content-Range"), "bytes 10-19/100");
+  assert.equal(response.headers.get("Content-Length"), "10");
+  assert.equal(response.headers.get("Accept-Ranges"), "bytes");
+  assert.equal(response.headers.get("Content-Type"), "audio/mpeg");
+  assert.equal(response.headers.get("Location"), null);
+  const body = Buffer.from(await response.arrayBuffer());
+  assert.deepEqual([...body], [...AUDIO_BYTES.subarray(10, 20)]);
+
+  const cdn = calls.find(c => c.url.startsWith("https://cf-media.sndcdn.com/"));
+  assert.equal(cdn.headers.get("Range"), "bytes=10-19");
+  assert.equal(cdn.redirect, "follow");
+});
+
+test("audio proxy cuts the requested window when the CDN ignores Range", async () => {
+  const worker = await loadWorker();
+  installSoundCloud({ cdnMode: "full" });
+  const env = { ASSETS: fakeAssets(), CLIENT_ID_CACHE: fakeKV({ client_id: VALID_ID }) };
+  const response = await worker.fetch(new Request(`${BASE}/api/stream/${TRACK_ID}?client_id=${VALID_ID}`, {
+    headers: { Range: "bytes=10-19" }
+  }), env);
+  assert.equal(response.status, 206);
+  assert.equal(response.headers.get("Content-Range"), "bytes 10-19/100");
+  assert.equal((await response.arrayBuffer()).byteLength, 10);
+});
+
+test("audio proxy without Range returns 200 with Accept-Ranges", async () => {
+  const worker = await loadWorker();
+  installSoundCloud();
+  const env = { ASSETS: fakeAssets(), CLIENT_ID_CACHE: fakeKV({ client_id: VALID_ID }) };
+  const response = await worker.fetch(new Request(`${BASE}/api/stream/${TRACK_ID}?client_id=${VALID_ID}`), env);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("Accept-Ranges"), "bytes");
+  assert.equal((await response.arrayBuffer()).byteLength, 100);
+});
+
+test("audio proxy returns 503 JSON when the CDN fails", async () => {
+  const worker = await loadWorker();
+  installSoundCloud({ cdnMode: "fail" });
+  const env = { ASSETS: fakeAssets(), CLIENT_ID_CACHE: fakeKV({ client_id: VALID_ID }) };
+  const response = await worker.fetch(new Request(`${BASE}/api/stream/${TRACK_ID}?client_id=${VALID_ID}`), env);
+  await expect503(response);
+});
+
+test("HLS playlist routes segment and map URIs through the Worker with relative paths", async () => {
+  const worker = await loadWorker();
+  installSoundCloud();
+  const env = { ASSETS: fakeAssets(), CLIENT_ID_CACHE: fakeKV({ client_id: VALID_ID }) };
+  const response = await worker.fetch(new Request(`${BASE}/api/stream-hls/${TRACK_ID}?client_id=${VALID_ID}`), env);
+  assert.equal(response.status, 200);
+  const text = await response.text();
+  assert.match(text, /^#EXTM3U/);
+  assert.doesNotMatch(text, /https:\/\/cf-media\.sndcdn\.com/);
+  assert.match(text, /URI="\/api\/hls-resource\?url=/);
+  assert.match(text, /^\/api\/hls-resource\?url=https%3A%2F%2Fcf-media\.sndcdn\.com%2Fseg1\.ts/m);
+});
+
+test("the Worker never throws: an asset failure becomes a JSON 500", async () => {
+  const worker = await loadWorker();
+  const env = { ASSETS: { fetch: async () => { throw new Error("boom"); } } };
+  const response = await worker.fetch(new Request(`${BASE}/index.html`), env);
+  assert.equal(response.status, 500);
+  assert.equal((await response.json()).error, "internal_error");
+});

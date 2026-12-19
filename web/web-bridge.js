@@ -1,7 +1,7 @@
 /* SCWave browser bridge. The Cloudflare Worker provides /api/* and /api/client-id. */
 (() => {
   "use strict";
-  const API_PREFIX = "./api";
+  const API_PREFIX = "/api";
   const MEDIA_ACTIONS = {
     play: "play", pause: "pause",
     previoustrack: "prev", nexttrack: "next",
@@ -46,8 +46,8 @@
 
   function apiURL(path, params) {
     let parsed;
-    try { parsed = new URL(path || "/", "https://api-v2.soundcloud.com"); }
-    catch (_) { parsed = new URL("/", "https://api-v2.soundcloud.com"); }
+    try { parsed = new URL(path || "/", window.location.href); }
+    catch (_) { parsed = new URL("/", window.location.href); }
     const url = new URL(API_PREFIX + parsed.pathname, window.location.href);
     if (parsed.search) {
       new URLSearchParams(parsed.search).forEach((value, key) => url.searchParams.append(key, value));
@@ -76,7 +76,7 @@
         body = bodyJSON;
         headers["Content-Type"] = "application/json";
       }
-      const response = await fetch(url.toString(), {
+      const response = await fetch(url.pathname + url.search, {
         method, headers, body, credentials: "same-origin", cache: "no-store"
       });
       deliver(id, response.status, await response.text());
@@ -87,7 +87,7 @@
 
   async function fetchClientId(id) {
     try {
-      const response = await fetch(new URL("./api/client-id", window.location.href), {
+      const response = await fetch("/api/client-id", {
         headers: { Accept: "application/json" }, cache: "no-store"
       });
       deliver(id, response.status, await response.text());

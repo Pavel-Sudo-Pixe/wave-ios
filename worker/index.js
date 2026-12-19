@@ -2,6 +2,13 @@ const SOUNDCLOUD_API = "https://api-v2.soundcloud.com";
 const SOUNDCLOUD_HOME = "https://soundcloud.com/";
 const USER_AGENT = "Mozilla/5.0 (compatible; SCWave/1.0)";
 
+// The public client_id is cached in the KV namespace bound as CLIENT_ID_CACHE.
+// Without that binding it falls back to a per-isolate cache with the same TTL.
+const CLIENT_ID_KV_KEY = "client_id";
+const CLIENT_ID_TTL_SECONDS = 3 * 60 * 60;
+const CLIENT_ID_PATTERN = /client_id\s*[:=]\s*["']([A-Za-z0-9]{32})["']/;
+const CLIENT_ID_VALUE_PATTERN = /^[A-Za-z0-9]{32}$/;
+
 function jsonResponse(value, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(value), {
     status,
@@ -14,8 +21,18 @@ function jsonResponse(value, status = 200, extraHeaders = {}) {
   });
 }
 
-// Errors that carry an HTTP status and a message for the browser. Anything
-// else is reported as a generic 502 with detail, so handlers never throw.
+// Any failure while talking to SoundCloud: a network exception, a non-2xx
+// status, or a reply that cannot be used. Reported to the browser as 503.
+class SoundCloudError extends Error {
+  constructor(code, message, upstreamStatus = null) {
+    super(message);
+    this.code = code;
+    this.upstreamStatus = upstreamStatus;
+  }
+}
+
+// Expected client-facing outcomes that keep their own status, for example a
+// track that SoundCloud marks as not streamable (403).
 class ProxyError extends Error {
   constructor(status, message, extra = {}) {
     super(message);
@@ -24,24 +41,45 @@ class ProxyError extends Error {
   }
 }
 
-function errorDetail(error) {
-  return error && error.message ? error.message : "Unknown error";
-}
-
-function errorResponse(error, fallbackMessage) {
+function errorResponse(error) {
   if (error instanceof ProxyError) {
     return jsonResponse({ error: error.message, ...error.extra }, error.status);
   }
-  return jsonResponse({ error: fallbackMessage, detail: errorDetail(error) }, 502);
+  const code = error instanceof SoundCloudError ? error.code : "soundcloud_unavailable";
+  const message = error instanceof SoundCloudError ? error.message : "SoundCloud request failed";
+  return jsonResponse({ error: code, message }, 503);
 }
 
-// Every request to SoundCloud goes through here so a network failure becomes a
-// ProxyError (JSON 502) instead of an unhandled exception.
-async function soundcloudFetch(url, init, what) {
+function isRejectedClientId(error) {
+  return error instanceof SoundCloudError &&
+    (error.upstreamStatus === 401 || error.upstreamStatus === 403);
+}
+
+// Every request the worker makes to SoundCloud goes through scFetch or
+// scFetchOk so that a network failure becomes a SoundCloudError (503).
+async function scFetch(url, init, what) {
   try {
     return await fetch(url, init);
-  } catch (error) {
-    throw new ProxyError(502, what + " failed: SoundCloud is unreachable", { detail: errorDetail(error) });
+  } catch (_) {
+    throw new SoundCloudError("soundcloud_unreachable", what + " failed: SoundCloud is unreachable");
+  }
+}
+
+async function scFetchOk(url, init, what) {
+  const response = await scFetch(url, init, what);
+  if (!response.ok) {
+    await discardBody(response);
+    throw new SoundCloudError("soundcloud_http_error",
+      what + " returned HTTP " + response.status, response.status);
+  }
+  return response;
+}
+
+async function readJson(response, what) {
+  try {
+    return await response.json();
+  } catch (_) {
+    throw new SoundCloudError("soundcloud_invalid_response", what + " was not valid JSON");
   }
 }
 
@@ -73,34 +111,23 @@ function forget(key) {
   memo.delete(key);
 }
 
-const CLIENT_ID_TTL_MS = 60 * 60 * 1000;
 const STREAM_URL_TTL_MS = 2 * 60 * 1000;
-const CLIENT_ID_PATTERN = /client_id\s*[:=]\s*["']([A-Za-z0-9]{32})["']/;
 
 // Resolves to the client_id, or null when this asset does not contain one.
-// Network and HTTP failures throw ProxyError so the caller can report them.
 async function findClientIdInAsset(assetURL) {
-  const response = await soundcloudFetch(assetURL, {
+  const response = await scFetchOk(assetURL, {
     headers: { "User-Agent": USER_AGENT },
     cf: { cacheTtl: 300, cacheEverything: true }
   }, "SoundCloud asset request");
-  if (!response.ok) {
-    await discardBody(response);
-    throw new ProxyError(502, "SoundCloud asset returned " + response.status, { upstream_status: response.status });
-  }
   const match = (await response.text()).match(CLIENT_ID_PATTERN);
   return match ? match[1] : null;
 }
 
 async function discoverClientId() {
-  const home = await soundcloudFetch(SOUNDCLOUD_HOME, {
+  const home = await scFetchOk(SOUNDCLOUD_HOME, {
     headers: { "User-Agent": USER_AGENT, "Accept": "text/html" },
     cf: { cacheTtl: 300, cacheEverything: true }
   }, "SoundCloud homepage request");
-  if (!home.ok) {
-    await discardBody(home);
-    throw new ProxyError(502, "SoundCloud homepage returned " + home.status, { upstream_status: home.status });
-  }
 
   const html = await home.text();
   const direct = html.match(CLIENT_ID_PATTERN);
@@ -112,45 +139,105 @@ async function discoverClientId() {
     .reverse();
 
   // Check the newest assets first, four at a time, and stop at the first hit.
-  // A failing asset is skipped, but its error is kept for the final response.
-  const assetErrors = [];
+  // A failing asset is skipped so that one bad file does not hide the others.
   for (let i = 0; i < assets.length; i += 4) {
     const results = await Promise.all(assets.slice(i, i + 4).map(url =>
       findClientIdInAsset(url).then(clientId => ({ clientId }), error => ({ error }))
     ));
     const hit = results.find(result => result.clientId);
     if (hit) return hit.clientId;
-    for (const result of results) {
-      if (result.error) assetErrors.push(result.error);
-    }
   }
 
-  const lastError = assetErrors.length ? assetErrors[assetErrors.length - 1] : null;
-  throw new ProxyError(502, "SoundCloud client_id was not found in public web assets", {
-    assets_checked: assets.length,
-    assets_failed: assetErrors.length,
-    last_asset_error: lastError ? lastError.message : null
-  });
+  throw new SoundCloudError("soundcloud_client_id_not_found",
+    "SoundCloud client_id was not found in public web assets");
 }
 
-// The public client_id changes rarely, so it is discovered once per isolate
-// and reused for an hour instead of re-scanning SoundCloud assets.
-function getClientId() {
-  return remember("client_id", CLIENT_ID_TTL_MS, discoverClientId);
+// Concurrent callers share one scrape.
+let clientIdScrape = null;
+function scrapeClientId() {
+  if (!clientIdScrape) {
+    clientIdScrape = discoverClientId().finally(() => {
+      clientIdScrape = null;
+    });
+  }
+  return clientIdScrape;
 }
 
-async function handleClientId() {
+// Fallback store used only when the CLIENT_ID_CACHE KV binding is missing.
+let memoryClientId = null;
+let memoryClientIdExpires = 0;
+
+async function readClientIdCache(env) {
+  const kv = env && env.CLIENT_ID_CACHE;
+  if (!kv) {
+    return memoryClientIdExpires > Date.now() ? memoryClientId : null;
+  }
   try {
-    const clientId = await getClientId();
+    const value = await kv.get(CLIENT_ID_KV_KEY);
+    return value && CLIENT_ID_VALUE_PATTERN.test(value) ? value : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+async function writeClientIdCache(env, clientId) {
+  const kv = env && env.CLIENT_ID_CACHE;
+  if (!kv) {
+    memoryClientId = clientId;
+    memoryClientIdExpires = Date.now() + CLIENT_ID_TTL_SECONDS * 1000;
+    return;
+  }
+  try {
+    await kv.put(CLIENT_ID_KV_KEY, clientId, { expirationTtl: CLIENT_ID_TTL_SECONDS });
+  } catch (_) {
+    // The next request simply scrapes again.
+  }
+}
+
+// Scrapes only when the cache is empty.
+async function getClientId(env) {
+  const cached = await readClientIdCache(env);
+  if (cached) return cached;
+  const fresh = await scrapeClientId();
+  await writeClientIdCache(env, fresh);
+  return fresh;
+}
+
+// Called only after SoundCloud answered 401 or 403 for rejectedId. If another
+// request has already stored a different id, that one is used instead of
+// scraping again.
+async function refreshClientId(env, rejectedId) {
+  const cached = await readClientIdCache(env);
+  if (cached && cached !== rejectedId) return cached;
+  const fresh = await scrapeClientId();
+  await writeClientIdCache(env, fresh);
+  return fresh;
+}
+
+// Runs a SoundCloud call with the worker's client_id. If SoundCloud rejects
+// the id with 401 or 403, the id is refreshed and the call is retried once.
+async function withClientId(env, requestedId, run, retry = true) {
+  const clientId = requestedId || await getClientId(env);
+  try {
+    return await run(clientId);
+  } catch (error) {
+    if (!retry || !isRejectedClientId(error)) throw error;
+    return run(await refreshClientId(env, clientId));
+  }
+}
+
+async function handleClientId(env) {
+  try {
+    const clientId = await getClientId(env);
     return jsonResponse({ client_id: clientId }, 200, {
       "Cache-Control": "public, max-age=900"
     });
   } catch (error) {
-    return errorResponse(error, "Could not discover SoundCloud client_id");
+    return errorResponse(error);
   }
 }
 
-async function proxySoundCloud(request) {
+async function proxySoundCloud(request, env) {
   const incoming = new URL(request.url);
   const apiPath = incoming.pathname.replace(/^\/api(?=\/|$)/, "") || "/";
 
@@ -160,6 +247,8 @@ async function proxySoundCloud(request) {
 
   const upstreamURL = new URL(apiPath, SOUNDCLOUD_API);
   upstreamURL.search = incoming.search;
+  const requestedClientId = incoming.searchParams.get("client_id");
+  const canRetry = request.method === "GET" || request.method === "HEAD";
 
   const headers = new Headers();
   for (const name of ["accept", "authorization", "content-type"]) {
@@ -170,15 +259,22 @@ async function proxySoundCloud(request) {
   headers.set("Referer", "https://soundcloud.com/");
   headers.set("User-Agent", USER_AGENT);
 
-  const init = {
-    method: request.method,
-    headers,
-    redirect: "follow"
+  const run = async clientId => {
+    const target = new URL(upstreamURL);
+    if (clientId) target.searchParams.set("client_id", clientId);
+    const init = {
+      method: request.method,
+      headers: new Headers(headers),
+      redirect: "follow"
+    };
+    if (!canRetry) init.body = request.body;
+    return scFetchOk(target.toString(), init, "SoundCloud API request");
   };
-  if (!["GET", "HEAD"].includes(request.method)) init.body = request.body;
 
   try {
-    const upstream = await fetch(upstreamURL.toString(), init);
+    const upstream = requestedClientId === null
+      ? await run(null)
+      : await withClientId(env, requestedClientId, run, canRetry);
     const responseHeaders = new Headers(upstream.headers);
     for (const name of [
       "content-encoding", "content-length", "set-cookie", "transfer-encoding",
@@ -193,48 +289,44 @@ async function proxySoundCloud(request) {
       headers: responseHeaders
     });
   } catch (error) {
-    return jsonResponse({
-      error: "SoundCloud API proxy request failed",
-      detail: error && error.message ? error.message : "Unknown error"
-    }, 502);
+    return errorResponse(error);
   }
 }
 
-async function handleStreamStatus(request, trackId) {
-  const incoming = new URL(request.url);
-  const clientId = incoming.searchParams.get("client_id");
-  if (!clientId) return jsonResponse({ error: "Missing SoundCloud client_id" }, 400);
+async function handleStreamStatus(request, env, trackId) {
+  const requestedClientId = new URL(request.url).searchParams.get("client_id");
   try {
-    const metaURL = new URL("/tracks/" + trackId, SOUNDCLOUD_API);
-    metaURL.searchParams.set("client_id", clientId);
-    const meta = await fetch(metaURL.toString(), {
-      headers: { "Accept": "application/json", "Origin": "https://soundcloud.com",
-        "Referer": "https://soundcloud.com/", "User-Agent": USER_AGENT }
-    });
-    if (!meta.ok) return jsonResponse({ stage: "track_metadata", status: meta.status,
-      error: "SoundCloud не отдаёт метаданные трека" });
-    const track = await meta.json();
-    const all = track.media && Array.isArray(track.media.transcodings) ? track.media.transcodings : [];
-    const progressive = all.find(x => x && x.format && x.format.protocol === "progressive" && x.url);
-    if (!progressive) return jsonResponse({ stage: "transcoding", streamable: track.streamable,
-      access: track.access, formats: all.map(x => x && x.format ? x.format.protocol + "/" + x.format.mime_type : "unknown"),
-      error: "SoundCloud не предоставил progressive-аудиопоток" });
-    const target = new URL(progressive.url);
-    target.searchParams.set("client_id", clientId);
-    if (track.track_authorization) target.searchParams.set("track_authorization", track.track_authorization);
-    const probe = await fetch(target.toString(), { headers: {
-      "Accept": "audio/*,*/*;q=0.9", "Range": "bytes=0-0", "Origin": "https://soundcloud.com",
-      "Referer": "https://soundcloud.com/", "User-Agent": USER_AGENT
-    }, redirect: "follow" });
-    const result = { stage: "audio_stream", status: probe.status,
-      content_type: probe.headers.get("Content-Type") || "unknown",
-      streamable: track.streamable, access: track.access,
-      error: probe.ok ? null : "SoundCloud отклонил запрос аудиопотока" };
-    try { await probe.body?.cancel(); } catch (_) {}
-    return jsonResponse(result);
+    return await withClientId(env, requestedClientId, clientId => diagnoseStream(trackId, clientId));
   } catch (error) {
-    return jsonResponse({ stage: "worker", error: error && error.message ? error.message : "Unknown error" }, 502);
+    return errorResponse(error);
   }
+}
+
+async function diagnoseStream(trackId, clientId) {
+  const metaURL = new URL("/tracks/" + trackId, SOUNDCLOUD_API);
+  metaURL.searchParams.set("client_id", clientId);
+  const meta = await scFetchOk(metaURL.toString(), {
+    headers: { "Accept": "application/json", "Origin": "https://soundcloud.com",
+      "Referer": "https://soundcloud.com/", "User-Agent": USER_AGENT }
+  }, "SoundCloud track metadata request");
+  const track = await readJson(meta, "SoundCloud track metadata");
+  const all = track.media && Array.isArray(track.media.transcodings) ? track.media.transcodings : [];
+  const progressive = all.find(x => x && x.format && x.format.protocol === "progressive" && x.url);
+  if (!progressive) return jsonResponse({ stage: "transcoding", streamable: track.streamable,
+    access: track.access, formats: all.map(x => x && x.format ? x.format.protocol + "/" + x.format.mime_type : "unknown"),
+    error: "SoundCloud не предоставил progressive-аудиопоток" });
+  const target = new URL(progressive.url);
+  target.searchParams.set("client_id", clientId);
+  if (track.track_authorization) target.searchParams.set("track_authorization", track.track_authorization);
+  const probe = await scFetchOk(target.toString(), { headers: {
+    "Accept": "audio/*,*/*;q=0.9", "Range": "bytes=0-0", "Origin": "https://soundcloud.com",
+    "Referer": "https://soundcloud.com/", "User-Agent": USER_AGENT
+  }, redirect: "follow" }, "SoundCloud audio stream probe");
+  const result = { stage: "audio_stream", status: probe.status,
+    content_type: probe.headers.get("Content-Type") || "unknown",
+    streamable: track.streamable, access: track.access, error: null };
+  await discardBody(probe);
+  return jsonResponse(result);
 }
 
 
@@ -306,18 +398,18 @@ function sliceStream(body, start, length) {
     }
   });
 }
-function hlsResourceProxyUrl(value, requestUrl) {
-  const proxy = new URL("/api/hls-resource", new URL(requestUrl).origin);
-  proxy.searchParams.set("url", value);
-  return proxy.toString();
+// Relative on purpose: the browser resolves it against the playlist URL, which
+// is always on the Worker's own origin.
+function hlsResourceProxyUrl(value) {
+  return "/api/hls-resource?" + new URLSearchParams({ url: value }).toString();
 }
-function rewriteHlsPlaylist(source, baseUrl, requestUrl) {
+function rewriteHlsPlaylist(source, baseUrl) {
   const rewrite = value => {
     const trimmed = value.trim();
     if (!trimmed || trimmed.startsWith("data:")) return value;
     let absolute;
     try { absolute = new URL(trimmed, baseUrl); } catch (_) { return value; }
-    return isAllowedSoundCloudHost(absolute.hostname) ? hlsResourceProxyUrl(absolute.toString(), requestUrl) : value;
+    return isAllowedSoundCloudHost(absolute.hostname) ? hlsResourceProxyUrl(absolute.toString()) : value;
   };
   return source.split(/\r?\n/).map(line => {
     const trimmed = line.trim();
@@ -337,15 +429,14 @@ async function handleHlsResource(request) {
   const range = request.headers.get("Range");
   if (range) headers.set("Range", range);
   try {
-    const upstream = await fetch(target.toString(), { method: request.method, headers, redirect: "follow" });
-    if (!upstream.ok) return jsonResponse({ error: "SoundCloud HLS resource failed", upstream_status: upstream.status }, 502);
+    const upstream = await scFetchOk(target.toString(), { method: request.method, headers, redirect: "follow" }, "SoundCloud HLS resource request");
     const contentType = upstream.headers.get("Content-Type") || "";
     const finalUrl = upstream.url || target.toString();
     const isPlaylist = contentType.toLowerCase().includes("mpegurl") || /\.m3u8(?:$|[?])/i.test(finalUrl);
     if (isPlaylist && request.method !== "HEAD") {
       const body = await upstream.text();
-      if (!body.trimStart().startsWith("#EXTM3U")) return jsonResponse({ error: "SoundCloud returned an invalid HLS playlist" }, 502);
-      return new Response(rewriteHlsPlaylist(body, finalUrl, request.url), {
+      if (!body.trimStart().startsWith("#EXTM3U")) throw new SoundCloudError("soundcloud_invalid_response", "SoundCloud returned an invalid HLS playlist");
+      return new Response(rewriteHlsPlaylist(body, finalUrl), {
         status: 200, headers: { "Content-Type": "application/vnd.apple.mpegurl; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" }
       });
     }
@@ -358,61 +449,61 @@ async function handleHlsResource(request) {
     responseHeaders.set("X-Content-Type-Options", "nosniff");
     return new Response(request.method === "HEAD" ? null : upstream.body, { status: upstream.status, headers: responseHeaders });
   } catch (error) {
-    return jsonResponse({ error: "HLS proxy failed", detail: error && error.message ? error.message : "Unknown error" }, 502);
+    return errorResponse(error);
   }
 }
-async function handleHlsStream(request, trackId) {
+async function handleHlsStream(request, env, trackId) {
   if (request.method !== "GET" && request.method !== "HEAD") return jsonResponse({ error: "Method not allowed" }, 405, { Allow: "GET, HEAD" });
-  const clientId = new URL(request.url).searchParams.get("client_id");
-  if (!clientId) return jsonResponse({ error: "Missing SoundCloud client_id" }, 400);
+  const requestedClientId = new URL(request.url).searchParams.get("client_id");
   try {
-    const metadataURL = new URL("/tracks/" + trackId, SOUNDCLOUD_API);
-    metadataURL.searchParams.set("client_id", clientId);
-    const metadataResponse = await fetch(metadataURL.toString(), {
-      headers: { "Accept": "application/json", "Origin": "https://soundcloud.com", "Referer": "https://soundcloud.com/", "User-Agent": USER_AGENT },
-      cf: { cacheTtl: 0 }
-    });
-    if (!metadataResponse.ok) return jsonResponse({ error: "SoundCloud track lookup failed", upstream_status: metadataResponse.status }, metadataResponse.status === 404 ? 404 : 502);
-    const track = await metadataResponse.json();
-    if (!track || track.streamable === false || track.access === "blocked") return jsonResponse({ error: "This SoundCloud track is not streamable" }, 403);
-    const transcodings = track.media && Array.isArray(track.media.transcodings) ? track.media.transcodings : [];
-    const candidates = transcodings.filter(item => item && item.format && item.format.protocol === "hls" && typeof item.url === "string");
-    candidates.sort((a, b) => Number((b.format.mime_type || "").includes("mpeg")) - Number((a.format.mime_type || "").includes("mpeg")));
-    const hls = candidates[0];
-    if (!hls) return jsonResponse({
-      error: "SoundCloud не предоставил ни Progressive, ни HLS-поток",
-      formats: transcodings.map(item => item && item.format ? item.format.protocol + "/" + item.format.mime_type : "unknown")
-    }, 415);
-    const transcodingURL = addTrackAuth(hls.url, clientId, track);
-    if (transcodingURL.hostname !== "api-v2.soundcloud.com") return jsonResponse({ error: "Unexpected SoundCloud transcoding host" }, 502);
-    let playlistResponse = await fetch(transcodingURL.toString(), {
-      headers: { "Accept": "application/vnd.apple.mpegurl, application/json, */*", "Origin": "https://soundcloud.com", "Referer": "https://soundcloud.com/", "User-Agent": USER_AGENT },
-      redirect: "follow"
-    });
-    const responseType = playlistResponse.headers.get("Content-Type") || "";
-    if (playlistResponse.ok && responseType.toLowerCase().includes("json")) {
-      let payload = null;
-      try { payload = await playlistResponse.json(); } catch (_) {}
-      if (!payload || typeof payload.url !== "string") return jsonResponse({ error: "SoundCloud не вернул URL HLS-плейлиста" }, 502);
-      const finalURL = new URL(payload.url);
-      if (!isAllowedSoundCloudHost(finalURL.hostname)) return jsonResponse({ error: "Unexpected SoundCloud HLS host" }, 502);
-      playlistResponse = await fetch(finalURL.toString(), {
-        headers: { "Accept": "application/vnd.apple.mpegurl, */*", "Origin": "https://soundcloud.com", "Referer": "https://soundcloud.com/", "User-Agent": USER_AGENT },
-        redirect: "follow"
+    return await withClientId(env, requestedClientId, async clientId => {
+      const playlist = await buildHlsPlaylist(request, trackId, clientId);
+      return new Response(request.method === "HEAD" ? null : playlist, {
+        status: 200, headers: { "Content-Type": "application/vnd.apple.mpegurl; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" }
       });
-    }
-    if (!playlistResponse.ok) return jsonResponse({ error: "SoundCloud HLS playlist request failed", upstream_status: playlistResponse.status }, 502);
-    const playlist = await playlistResponse.text();
-    if (!playlist.trimStart().startsWith("#EXTM3U")) return jsonResponse({
-      error: "SoundCloud returned a non-HLS response", content_type: playlistResponse.headers.get("Content-Type") || "unknown"
-    }, 502);
-    const rewritten = rewriteHlsPlaylist(playlist, playlistResponse.url || transcodingURL.toString(), request.url);
-    return new Response(request.method === "HEAD" ? null : rewritten, {
-      status: 200, headers: { "Content-Type": "application/vnd.apple.mpegurl; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" }
     });
   } catch (error) {
-    return jsonResponse({ error: "Could not resolve SoundCloud HLS stream", detail: error && error.message ? error.message : "Unknown error" }, 502);
+    return errorResponse(error);
   }
+}
+// Returns the rewritten playlist text. Client-facing 403/415 outcomes are
+// thrown as ProxyError; SoundCloud failures as SoundCloudError.
+async function buildHlsPlaylist(request, trackId, clientId) {
+  const metadataURL = new URL("/tracks/" + trackId, SOUNDCLOUD_API);
+  metadataURL.searchParams.set("client_id", clientId);
+  const metadataResponse = await scFetchOk(metadataURL.toString(), {
+    headers: { "Accept": "application/json", "Origin": "https://soundcloud.com", "Referer": "https://soundcloud.com/", "User-Agent": USER_AGENT },
+    cf: { cacheTtl: 0 }
+  }, "SoundCloud track lookup");
+  const track = await readJson(metadataResponse, "SoundCloud track metadata");
+  if (!track || track.streamable === false || track.access === "blocked") throw new ProxyError(403, "This SoundCloud track is not streamable");
+  const transcodings = track.media && Array.isArray(track.media.transcodings) ? track.media.transcodings : [];
+  const candidates = transcodings.filter(item => item && item.format && item.format.protocol === "hls" && typeof item.url === "string");
+  candidates.sort((a, b) => Number((b.format.mime_type || "").includes("mpeg")) - Number((a.format.mime_type || "").includes("mpeg")));
+  const hls = candidates[0];
+  if (!hls) throw new ProxyError(415, "SoundCloud не предоставил ни Progressive, ни HLS-поток", {
+    formats: transcodings.map(item => item && item.format ? item.format.protocol + "/" + item.format.mime_type : "unknown")
+  });
+  const transcodingURL = addTrackAuth(hls.url, clientId, track);
+  if (transcodingURL.hostname !== "api-v2.soundcloud.com") throw new SoundCloudError("soundcloud_invalid_response", "Unexpected SoundCloud transcoding host");
+  let playlistResponse = await scFetchOk(transcodingURL.toString(), {
+    headers: { "Accept": "application/vnd.apple.mpegurl, application/json, */*", "Origin": "https://soundcloud.com", "Referer": "https://soundcloud.com/", "User-Agent": USER_AGENT },
+    redirect: "follow"
+  }, "SoundCloud HLS transcoding request");
+  const responseType = playlistResponse.headers.get("Content-Type") || "";
+  if (responseType.toLowerCase().includes("json")) {
+    const payload = await readJson(playlistResponse, "SoundCloud HLS transcoding");
+    if (!payload || typeof payload.url !== "string") throw new SoundCloudError("soundcloud_invalid_response", "SoundCloud did not return an HLS playlist URL");
+    const finalURL = new URL(payload.url);
+    if (!isAllowedSoundCloudHost(finalURL.hostname)) throw new SoundCloudError("soundcloud_invalid_response", "Unexpected SoundCloud HLS host");
+    playlistResponse = await scFetchOk(finalURL.toString(), {
+      headers: { "Accept": "application/vnd.apple.mpegurl, */*", "Origin": "https://soundcloud.com", "Referer": "https://soundcloud.com/", "User-Agent": USER_AGENT },
+      redirect: "follow"
+    }, "SoundCloud HLS playlist request");
+  }
+  const playlist = await playlistResponse.text();
+  if (!playlist.trimStart().startsWith("#EXTM3U")) throw new SoundCloudError("soundcloud_invalid_response", "SoundCloud returned a non-HLS response");
+  return rewriteHlsPlaylist(playlist, playlistResponse.url || transcodingURL.toString());
 }
 
 // Resolves a track to a progressive audio URL on SoundCloud's CDN. The result is
@@ -431,7 +522,7 @@ async function resolveProgressiveStreamUncached(trackId, clientId) {
   // transcoding URL. No third-party downloader is used.
   const trackURL = new URL("/tracks/" + trackId, SOUNDCLOUD_API);
   trackURL.searchParams.set("client_id", clientId);
-  const metadataResponse = await soundcloudFetch(trackURL.toString(), {
+  const metadataResponse = await scFetchOk(trackURL.toString(), {
     method: "GET",
     headers: {
       "Accept": "application/json",
@@ -441,19 +532,7 @@ async function resolveProgressiveStreamUncached(trackId, clientId) {
     },
     cf: { cacheTtl: 0 }
   }, "SoundCloud track lookup");
-  if (!metadataResponse.ok) {
-    await discardBody(metadataResponse);
-    throw new ProxyError(metadataResponse.status === 404 ? 404 : 502, "SoundCloud track lookup failed", {
-      upstream_status: metadataResponse.status
-    });
-  }
-
-  let track = null;
-  try {
-    track = await metadataResponse.json();
-  } catch (error) {
-    throw new ProxyError(502, "SoundCloud returned invalid track metadata", { detail: errorDetail(error) });
-  }
+  const track = await readJson(metadataResponse, "SoundCloud track metadata");
   if (!track || track.streamable === false || track.access === "blocked") {
     throw new ProxyError(403, "This SoundCloud track is not streamable");
   }
@@ -476,11 +555,11 @@ async function resolveProgressiveStreamUncached(trackId, clientId) {
   let transcodingURL;
   try {
     transcodingURL = new URL(progressive.url);
-  } catch (error) {
-    throw new ProxyError(502, "SoundCloud returned an invalid stream URL", { detail: errorDetail(error) });
+  } catch (_) {
+    throw new SoundCloudError("soundcloud_invalid_response", "SoundCloud returned an invalid stream URL");
   }
   if (transcodingURL.hostname !== "api-v2.soundcloud.com") {
-    throw new ProxyError(502, "Unexpected SoundCloud stream host");
+    throw new SoundCloudError("soundcloud_invalid_response", "Unexpected SoundCloud stream host");
   }
   transcodingURL.searchParams.set("client_id", clientId);
   if (typeof track.track_authorization === "string" && track.track_authorization) {
@@ -488,7 +567,7 @@ async function resolveProgressiveStreamUncached(trackId, clientId) {
   }
 
   // The transcoding endpoint answers with JSON that holds a short-lived CDN URL.
-  const resolveResponse = await soundcloudFetch(transcodingURL.toString(), {
+  const resolveResponse = await scFetchOk(transcodingURL.toString(), {
     method: "GET",
     headers: {
       "Accept": "application/json, */*;q=0.8",
@@ -498,27 +577,22 @@ async function resolveProgressiveStreamUncached(trackId, clientId) {
     },
     redirect: "follow"
   }, "SoundCloud stream resolution");
-  if (!resolveResponse.ok) {
-    await discardBody(resolveResponse);
-    throw new ProxyError(502, "SoundCloud stream resolution failed", { upstream_status: resolveResponse.status });
-  }
 
   const resolvedType = (resolveResponse.headers.get("Content-Type") || "").toLowerCase();
   let audioURL = transcodingURL.toString();
   if (resolvedType.includes("application/json")) {
-    let payload = null;
-    try { payload = await resolveResponse.json(); } catch (_) { payload = null; }
+    const payload = await readJson(resolveResponse, "SoundCloud stream resolution");
     if (!payload || typeof payload.url !== "string") {
-      throw new ProxyError(502, "SoundCloud returned no playable audio URL");
+      throw new SoundCloudError("soundcloud_invalid_response", "SoundCloud returned no playable audio URL");
     }
     let cdnURL;
     try {
       cdnURL = new URL(payload.url);
-    } catch (error) {
-      throw new ProxyError(502, "SoundCloud returned an invalid CDN URL", { detail: errorDetail(error) });
+    } catch (_) {
+      throw new SoundCloudError("soundcloud_invalid_response", "SoundCloud returned an invalid CDN URL");
     }
     if (!isAllowedSoundCloudHost(cdnURL.hostname)) {
-      throw new ProxyError(502, "Unexpected SoundCloud CDN host");
+      throw new SoundCloudError("soundcloud_invalid_response", "Unexpected SoundCloud CDN host");
     }
     audioURL = cdnURL.toString();
   } else {
@@ -531,6 +605,8 @@ async function resolveProgressiveStreamUncached(trackId, clientId) {
 
 const AUDIO_RETRY_STATUSES = new Set([401, 403, 404, 410]);
 
+// The audio request itself is not status-checked here: buildAudioResponse
+// decides what to do with 200, 206, 416 and errors.
 function requestAudio(url, method, range, ifRange) {
   const headers = new Headers({
     "Accept": "audio/*,*/*;q=0.9",
@@ -540,7 +616,7 @@ function requestAudio(url, method, range, ifRange) {
   });
   if (range) headers.set("Range", range);
   if (ifRange) headers.set("If-Range", ifRange);
-  return soundcloudFetch(url, { method, headers, redirect: "follow" }, "SoundCloud audio request");
+  return scFetch(url, { method, headers, redirect: "follow" }, "SoundCloud audio request");
 }
 
 async function openProgressiveAudio(trackId, clientId, method, range, ifRange) {
@@ -560,6 +636,8 @@ async function buildAudioResponse(upstream, method, range, mimeType) {
   const contentRange = upstream.headers.get("Content-Range");
 
   if (upstream.status === 416) {
+    // The requested range lies outside the file. This is a client-side
+    // condition, so it is passed through rather than reported as 503.
     await discardBody(upstream);
     const headers = audioResponseHeaders(upstream, mimeType);
     headers.delete("Content-Length");
@@ -569,27 +647,19 @@ async function buildAudioResponse(upstream, method, range, mimeType) {
 
   if (!upstream.ok) {
     await discardBody(upstream);
-    throw new ProxyError(502, "SoundCloud audio stream request failed", {
-      upstream_status: upstream.status,
-      upstream_content_type: upstream.headers.get("Content-Type") || "unknown"
-    });
+    throw new SoundCloudError("soundcloud_http_error",
+      "SoundCloud audio stream returned HTTP " + upstream.status, upstream.status);
   }
 
   const finalContentType = (upstream.headers.get("Content-Type") || "").toLowerCase();
   if (finalContentType.includes("text/html") || finalContentType.includes("application/json")) {
     await discardBody(upstream);
-    throw new ProxyError(502, "SoundCloud returned an error document instead of audio", {
-      upstream_status: upstream.status,
-      upstream_content_type: finalContentType
-    });
+    throw new SoundCloudError("soundcloud_invalid_response", "SoundCloud returned an error document instead of audio");
   }
 
   if (upstream.status === 206 && (!contentRange || !/^bytes \d+-\d+\/(?:\d+|\*)$/.test(contentRange))) {
     await discardBody(upstream);
-    throw new ProxyError(502, "SoundCloud returned an incomplete partial audio response", {
-      upstream_status: upstream.status,
-      upstream_content_range: contentRange || null
-    });
+    throw new SoundCloudError("soundcloud_invalid_response", "SoundCloud returned an incomplete partial audio response");
   }
 
   const headers = audioResponseHeaders(upstream, mimeType);
@@ -617,7 +687,9 @@ async function buildAudioResponse(upstream, method, range, mimeType) {
   return new Response(body, { status, headers });
 }
 
-async function handleTrackStream(request, trackId) {
+// Audio proxy: GET/HEAD /api/stream/:trackId. The browser's Range header is
+// forwarded upstream; redirects are followed here, never sent to the browser.
+async function handleTrackStream(request, env, trackId) {
   if (request.method !== "GET" && request.method !== "HEAD") {
     return jsonResponse({ error: "Method not allowed" }, 405, { Allow: "GET, HEAD" });
   }
@@ -625,55 +697,61 @@ async function handleTrackStream(request, trackId) {
     return jsonResponse({ error: "Invalid SoundCloud track id" }, 400);
   }
 
-  const incoming = new URL(request.url);
-  const clientId = incoming.searchParams.get("client_id");
-  if (!clientId) {
-    return jsonResponse({ error: "Missing SoundCloud client_id" }, 400);
+  const requestedClientId = new URL(request.url).searchParams.get("client_id");
+  const range = request.headers.get("Range");
+  const ifRange = request.headers.get("If-Range");
+  try {
+    return await withClientId(env, requestedClientId, async clientId => {
+      const { upstream, mimeType } = await openProgressiveAudio(trackId, clientId, request.method, range, ifRange);
+      return buildAudioResponse(upstream, request.method, range, mimeType);
+    });
+  } catch (error) {
+    return errorResponse(error);
+  }
+}
+
+async function route(request, env) {
+  const url = new URL(request.url);
+
+  if (url.pathname === "/api/client-id") {
+    if (request.method !== "GET" && request.method !== "HEAD") {
+      return jsonResponse({ error: "Method not allowed" }, 405, { Allow: "GET, HEAD" });
+    }
+    return handleClientId(env);
   }
 
-  try {
-    const range = request.headers.get("Range");
-    const ifRange = request.headers.get("If-Range");
-    const { upstream, mimeType } = await openProgressiveAudio(trackId, clientId, request.method, range, ifRange);
-    return await buildAudioResponse(upstream, request.method, range, mimeType);
-  } catch (error) {
-    return errorResponse(error, "Could not resolve SoundCloud audio stream");
+  if (url.pathname === "/api/hls-resource") return handleHlsResource(request);
+  const hlsMatch = url.pathname.match(/^\/api\/stream-hls\/(\d+)$/);
+  if (hlsMatch) return handleHlsStream(request, env, hlsMatch[1]);
+
+  const statusMatch = url.pathname.match(/^\/api\/stream-status\/(\d+)$/);
+  if (statusMatch) {
+    if (request.method !== "GET") return jsonResponse({ error: "Method not allowed" }, 405);
+    return handleStreamStatus(request, env, statusMatch[1]);
   }
+
+  const streamMatch = url.pathname.match(/^\/api\/stream\/(\d+)$/);
+  if (streamMatch) {
+    return handleTrackStream(request, env, streamMatch[1]);
+  }
+
+  if (url.pathname.startsWith("/api/")) {
+    if (!["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"].includes(request.method)) {
+      return jsonResponse({ error: "Method not allowed" }, 405);
+    }
+    return proxySoundCloud(request, env);
+  }
+
+  return env.ASSETS.fetch(request);
 }
 
 export default {
   async fetch(request, env) {
-    const url = new URL(request.url);
-
-    if (url.pathname === "/api/client-id") {
-      if (request.method !== "GET" && request.method !== "HEAD") {
-        return jsonResponse({ error: "Method not allowed" }, 405, { Allow: "GET, HEAD" });
-      }
-      return handleClientId();
+    try {
+      return await route(request, env);
+    } catch (_) {
+      // Last resort: a handler bug must not surface as an unhandled exception.
+      return jsonResponse({ error: "internal_error", message: "Unexpected worker error" }, 500);
     }
-
-    if (url.pathname === "/api/hls-resource") return handleHlsResource(request);
-    const hlsMatch = url.pathname.match(/^\/api\/stream-hls\/(\d+)$/);
-    if (hlsMatch) return handleHlsStream(request, hlsMatch[1]);
-
-    const statusMatch = url.pathname.match(/^\/api\/stream-status\/(\d+)$/);
-    if (statusMatch) {
-      if (request.method !== "GET") return jsonResponse({ error: "Method not allowed" }, 405);
-      return handleStreamStatus(request, statusMatch[1]);
-    }
-
-    const streamMatch = url.pathname.match(/^\/api\/stream\/(\d+)$/);
-    if (streamMatch) {
-      return handleTrackStream(request, streamMatch[1]);
-    }
-
-    if (url.pathname.startsWith("/api/")) {
-      if (!["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"].includes(request.method)) {
-        return jsonResponse({ error: "Method not allowed" }, 405);
-      }
-      return proxySoundCloud(request);
-    }
-
-    return env.ASSETS.fetch(request);
   }
 };

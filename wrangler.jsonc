@@ -9,5 +9,14 @@
     "directory": "./web",
     "binding": "ASSETS",
     "run_worker_first": ["/api/*"]
-  }
+  },
+  // Caches the public SoundCloud client_id for a few hours. Create the
+  // namespace with `npx wrangler kv namespace create CLIENT_ID_CACHE` and
+  // replace the placeholder id below before deploying.
+  "kv_namespaces": [
+    {
+      "binding": "CLIENT_ID_CACHE",
+      "id": "REPLACE_WITH_KV_NAMESPACE_ID"
+    }
+  ]
 }
