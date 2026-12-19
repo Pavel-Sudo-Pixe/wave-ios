@@ -2273,7 +2273,9 @@
             if (cmd === 'play') {
                 if (AUDIO_EL && !PLAYING) {
                     const result = AUDIO_EL.play();
-                    if (result && result.catch) result.catch(() => {});
+                    if (result && result.catch) result.catch(error => {
+                        console.warn('[SCWave] media command play rejected:', error);
+                    });
                 }
             } else if (cmd === 'pause') {
                 WANT_PLAY = false;
@@ -2938,6 +2940,32 @@
             playCurrent();
         }
 
+        function playAudioElement(context, onRejected, isCurrent = () => true) {
+            if (!AUDIO_EL) return;
+            let result;
+            try {
+                result = AUDIO_EL.play();
+            } catch (error) {
+                console.warn('[SCWave] audio.play failed:', context, error);
+                return;
+            }
+            if (result && result.catch) {
+                result.catch(error => {
+                    // AbortError is expected when changing tracks; all other
+                    // failures need to remain visible in the Mini App console.
+                    if (error && error.name === 'AbortError') return;
+                    console.warn('[SCWave] audio.play rejected:', context, error);
+                    if (!isCurrent()) return;
+                    if (error && error.name === 'NotAllowedError') {
+                        WANT_PLAY = false;
+                        $('#bPlay').innerHTML = ic('play');
+                        toast('Telegram заблокировал запуск. Нажми Play ещё раз.', true);
+                    }
+                    if (typeof onRejected === 'function') onRejected(error);
+                });
+            }
+        }
+
         function playCurrent() {
             if (IDX < 0 || !QUEUE[IDX]) return;
             if (!AUDIO_EL) bindAudioEvents();
@@ -2949,13 +2977,7 @@
 
             if (AUDIO_EL.dataset.streamMode === 'hls' && HLS_TRACK_ID === String(t.id)) {
                 WANT_PLAY = true;
-                const resume = AUDIO_EL.play();
-                if (resume && resume.catch) resume.catch(error => {
-                    WANT_PLAY = false;
-                    $('#bPlay').innerHTML = ic('play');
-                    if (error && error.name === 'NotAllowedError') toast('Нажми Play ещё раз, чтобы разрешить звук.', true);
-                    else console.warn('[SCWave] HLS resume failed:', error);
-                });
+                playAudioElement('HLS resume');
                 return;
             }
 
@@ -2977,19 +2999,12 @@
                 AUDIO_EL.dataset.streamMode = 'hls';
                 HLS_TRACK_ID = String(t.id);
                 AUDIO_EL.src = source;
-                const result = AUDIO_EL.play();
-                if (result && result.catch) result.catch(error => {
-                    if (token !== LOAD_TOKEN || (error && error.name === 'AbortError')) return;
-                    WANT_PLAY = false;
-                    $('#bPlay').innerHTML = ic('play');
-                    if (error && error.name === 'NotAllowedError') {
-                        toast('Telegram заблокировал запуск. Нажми Play ещё раз.', true);
-                    } else {
-                        clearHlsPlayback();
-                        AUDIO_EL.dataset.streamMode = 'progressive';
-                        console.warn('[SCWave] native HLS playback failed:', error);
-                        showStreamFailure(t, AUDIO_EL.error ? AUDIO_EL.error.code : 0);
-                    }
+                AUDIO_EL.load();
+                playAudioElement('native HLS', error => {
+                    if (token !== LOAD_TOKEN || (error && error.name === 'NotAllowedError')) return;
+                    clearHlsPlayback();
+                    AUDIO_EL.dataset.streamMode = 'progressive';
+                    showStreamFailure(t, AUDIO_EL.error ? AUDIO_EL.error.code : 0);
                 });
                 return;
             }
@@ -2999,15 +3014,8 @@
                 AUDIO_EL.dataset.loadToken = String(token);
                 AUDIO_EL.volume = Math.max(0, Math.min(1, PREFS.volume / 100));
                 AUDIO_EL.src = source;
-                const result = AUDIO_EL.play();
-                if (result && result.catch) result.catch(error => {
-                    if (token !== LOAD_TOKEN || (error && error.name === 'AbortError')) return;
-                    $('#bPlay').innerHTML = ic('play');
-                    if (error && error.name === 'NotAllowedError') {
-                        WANT_PLAY = false;
-                        toast('Telegram заблокировал запуск. Нажми Play ещё раз.', true);
-                    } else console.warn('[SCWave] audio.play failed:', error);
-                });
+                AUDIO_EL.load();
+                playAudioElement('progressive', null, () => token === LOAD_TOKEN);
             } catch (error) {
                 WANT_PLAY = false;
                 $('#bPlay').innerHTML = ic('play');
