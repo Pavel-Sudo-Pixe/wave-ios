@@ -237,12 +237,18 @@ async function handleTrackStream(request, trackId) {
 
     const responseHeaders = new Headers();
     for (const name of [
-      "Accept-Ranges", "Content-Length", "Content-Range", "Content-Type",
-      "ETag", "Last-Modified"
+      "Accept-Ranges", "Content-Length", "Content-Range", "ETag", "Last-Modified"
     ]) {
       const value = audioResponse.headers.get(name);
       if (value) responseHeaders.set(name, value);
     }
+    const upstreamType = audioResponse.headers.get("Content-Type") || "";
+    responseHeaders.set(
+      "Content-Type",
+      upstreamType.toLowerCase().startsWith("audio/")
+        ? upstreamType
+        : (progressive.format.mime_type || "audio/mpeg")
+    );
     responseHeaders.set("Cache-Control", "no-store");
     responseHeaders.set("Content-Disposition", "inline");
     responseHeaders.set("X-Content-Type-Options", "nosniff");
