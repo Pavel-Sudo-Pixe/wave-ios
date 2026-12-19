@@ -563,7 +563,10 @@ async function buildHlsPlaylist(request, trackId, clientId) {
   const candidates = transcodings.filter(item => item && item.format && item.format.protocol === "hls" && typeof item.url === "string");
   candidates.sort((a, b) => Number((b.format.mime_type || "").includes("mpeg")) - Number((a.format.mime_type || "").includes("mpeg")));
   const hls = candidates[0];
-  if (!hls) throw new ProxyError(415, "SoundCloud не предоставил ни Progressive, ни HLS-поток", {
+  if (!hls) throw new ProxyError(415, "SoundCloud не предоставил HLS-поток для этого трека", {
+    fallback: transcodings.some(item => item && item.format && item.format.protocol === "progressive" && typeof item.url === "string")
+      ? "progressive"
+      : null,
     formats: transcodings.map(item => item && item.format ? item.format.protocol + "/" + item.format.mime_type : "unknown")
   });
   const transcodingURL = addTrackAuth(hls.url, clientId, track);
