@@ -1125,16 +1125,22 @@
 
         /* Expose SoundCloud's own controls if Telegram blocks scripted audio. */
         body.sc-embed-fallback #sc {
-            position: fixed;
-            left: 12px;
-            bottom: max(12px, env(safe-area-inset-bottom));
-            width: calc(100vw - 24px);
-            height: 166px;
-            z-index: 99999;
+            position: relative !important;
+            left: auto !important;
+            top: auto !important;
+            right: auto !important;
+            bottom: auto !important;
+            display: block !important;
+            width: 100% !important;
+            height: 166px !important;
+            min-height: 166px !important;
+            z-index: 20 !important;
             border: 0;
             border-radius: 12px;
             background: #fff;
-            pointer-events: auto;
+            pointer-events: auto !important;
+            touch-action: auto !important;
+            margin-top: .5rem;
             box-shadow: 0 8px 32px rgba(0,0,0,.35)
         }
 
@@ -2775,6 +2781,16 @@
             });
         }
 
+        function showSoundCloudEmbedFallback() {
+            const iframe = $('#sc');
+            const dock = $('#dock');
+            if (!iframe || !dock) return;
+            // Keep the widget inside the visible player so Telegram's touch
+            // events reach the iframe instead of a fixed off-screen layer.
+            if (iframe.parentElement !== dock) dock.appendChild(iframe);
+            document.body.classList.add('sc-embed-fallback');
+        }
+
         function schedulePlay() {
             clearTimeout(PLAY_TIMER);
             PLAY_TIMER = setTimeout(() => playCurrent(0), 250);
@@ -2814,8 +2830,8 @@
                     // Telegram and mobile webviews may block autoplay.
                     // Keep the selected track so the user can start it with a direct tap.
                     $('#bPlay').innerHTML = ic('play');
-                    document.body.classList.add('sc-embed-fallback');
-                    toast('Нажми Play прямо в появившемся окне SoundCloud внизу.', true);
+                    showSoundCloudEmbedFallback();
+                    toast('Плеер SoundCloud открыт под кнопками управления. Нажми Play в самом плеере.', true);
                 }
             }, 10000);
         }
@@ -4037,8 +4053,8 @@
                     WATCHDOG = setTimeout(() => {
                         if (token !== LOAD_TOKEN || STARTED) return;
                         $('#bPlay').innerHTML = ic('play');
-                        document.body.classList.add('sc-embed-fallback');
-                        toast('Нажми Play прямо в окне SoundCloud внизу.', true);
+                        showSoundCloudEmbedFallback();
+                        toast('Нажми Play в плеере SoundCloud под управлением.', true);
                     }, 10000);
                 } catch (e) {
                     $('#bPlay').innerHTML = ic('play');
