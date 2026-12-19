@@ -273,7 +273,8 @@ test("audio proxy without Range returns 200 with Accept-Ranges", async () => {
 
 test("a temporary 503 from SoundCloud track metadata is retried once", async () => {
   const worker = await loadWorker();
-  const fakeFetch = installSoundCloud();
+  installSoundCloud();
+  const fakeFetch = globalThis.fetch;
   let metadataCalls = 0;
   globalThis.fetch = async (input, init = {}) => {
     const url = new URL(typeof input === "string" ? input : input.url);
@@ -291,7 +292,8 @@ test("a temporary 503 from SoundCloud track metadata is retried once", async () 
 
 test("a temporary 503 from the audio CDN refreshes the stream URL and retries", async () => {
   const worker = await loadWorker();
-  const fakeFetch = installSoundCloud();
+  installSoundCloud();
+  const fakeFetch = globalThis.fetch;
   let cdnCalls = 0;
   globalThis.fetch = async (input, init = {}) => {
     const url = new URL(typeof input === "string" ? input : input.url);
@@ -309,7 +311,8 @@ test("a temporary 503 from the audio CDN refreshes the stream URL and retries", 
 
 test("a direct progressive redirect is resolved to the final SoundCloud CDN URL", async () => {
   const worker = await loadWorker();
-  const fakeFetch = installSoundCloud();
+  installSoundCloud();
+  const fakeFetch = globalThis.fetch;
   const calls = [];
   globalThis.fetch = async (input, init = {}) => {
     const url = new URL(typeof input === "string" ? input : input.url);
