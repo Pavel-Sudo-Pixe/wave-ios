@@ -14,56 +14,139 @@ function jsonResponse(value, status = 200, extraHeaders = {}) {
   });
 }
 
+// Errors that carry an HTTP status and a message for the browser. Anything
+// else is reported as a generic 502 with detail, so handlers never throw.
+class ProxyError extends Error {
+  constructor(status, message, extra = {}) {
+    super(message);
+    this.status = status;
+    this.extra = extra;
+  }
+}
+
+function errorDetail(error) {
+  return error && error.message ? error.message : "Unknown error";
+}
+
+function errorResponse(error, fallbackMessage) {
+  if (error instanceof ProxyError) {
+    return jsonResponse({ error: error.message, ...error.extra }, error.status);
+  }
+  return jsonResponse({ error: fallbackMessage, detail: errorDetail(error) }, 502);
+}
+
+// Every request to SoundCloud goes through here so a network failure becomes a
+// ProxyError (JSON 502) instead of an unhandled exception.
+async function soundcloudFetch(url, init, what) {
+  try {
+    return await fetch(url, init);
+  } catch (error) {
+    throw new ProxyError(502, what + " failed: SoundCloud is unreachable", { detail: errorDetail(error) });
+  }
+}
+
+async function discardBody(response) {
+  try { await response.body?.cancel(); } catch (_) {}
+}
+
+// Small in-isolate memo with TTL. Values may be promises, so concurrent callers
+// (for example several Range requests from one <audio> element) share one
+// upstream lookup. Failed lookups are removed so the next call retries.
+const memo = new Map();
+const MEMO_LIMIT = 500;
+
+function remember(key, ttlMs, produce) {
+  const hit = memo.get(key);
+  if (hit && hit.expires > Date.now()) return hit.value;
+  const value = Promise.resolve().then(produce);
+  const entry = { value, expires: Date.now() + ttlMs };
+  memo.delete(key);
+  memo.set(key, entry);
+  if (memo.size > MEMO_LIMIT) memo.delete(memo.keys().next().value);
+  value.catch(() => {
+    if (memo.get(key) === entry) memo.delete(key);
+  });
+  return value;
+}
+
+function forget(key) {
+  memo.delete(key);
+}
+
+const CLIENT_ID_TTL_MS = 60 * 60 * 1000;
+const STREAM_URL_TTL_MS = 2 * 60 * 1000;
+const CLIENT_ID_PATTERN = /client_id\s*[:=]\s*["']([A-Za-z0-9]{32})["']/;
+
+// Resolves to the client_id, or null when this asset does not contain one.
+// Network and HTTP failures throw ProxyError so the caller can report them.
+async function findClientIdInAsset(assetURL) {
+  const response = await soundcloudFetch(assetURL, {
+    headers: { "User-Agent": USER_AGENT },
+    cf: { cacheTtl: 300, cacheEverything: true }
+  }, "SoundCloud asset request");
+  if (!response.ok) {
+    await discardBody(response);
+    throw new ProxyError(502, "SoundCloud asset returned " + response.status, { upstream_status: response.status });
+  }
+  const match = (await response.text()).match(CLIENT_ID_PATTERN);
+  return match ? match[1] : null;
+}
+
+async function discoverClientId() {
+  const home = await soundcloudFetch(SOUNDCLOUD_HOME, {
+    headers: { "User-Agent": USER_AGENT, "Accept": "text/html" },
+    cf: { cacheTtl: 300, cacheEverything: true }
+  }, "SoundCloud homepage request");
+  if (!home.ok) {
+    await discardBody(home);
+    throw new ProxyError(502, "SoundCloud homepage returned " + home.status, { upstream_status: home.status });
+  }
+
+  const html = await home.text();
+  const direct = html.match(CLIENT_ID_PATTERN);
+  if (direct) return direct[1];
+
+  const assets = [...html.matchAll(/src=["'](https:\/\/a-v2\.sndcdn\.com\/assets\/[^"']+\.js)["']/g)]
+    .map(match => match[1])
+    .slice(-16)
+    .reverse();
+
+  // Check the newest assets first, four at a time, and stop at the first hit.
+  // A failing asset is skipped, but its error is kept for the final response.
+  const assetErrors = [];
+  for (let i = 0; i < assets.length; i += 4) {
+    const results = await Promise.all(assets.slice(i, i + 4).map(url =>
+      findClientIdInAsset(url).then(clientId => ({ clientId }), error => ({ error }))
+    ));
+    const hit = results.find(result => result.clientId);
+    if (hit) return hit.clientId;
+    for (const result of results) {
+      if (result.error) assetErrors.push(result.error);
+    }
+  }
+
+  const lastError = assetErrors.length ? assetErrors[assetErrors.length - 1] : null;
+  throw new ProxyError(502, "SoundCloud client_id was not found in public web assets", {
+    assets_checked: assets.length,
+    assets_failed: assetErrors.length,
+    last_asset_error: lastError ? lastError.message : null
+  });
+}
+
+// The public client_id changes rarely, so it is discovered once per isolate
+// and reused for an hour instead of re-scanning SoundCloud assets.
+function getClientId() {
+  return remember("client_id", CLIENT_ID_TTL_MS, discoverClientId);
+}
+
 async function handleClientId() {
   try {
-    const home = await fetch(SOUNDCLOUD_HOME, {
-      headers: { "User-Agent": USER_AGENT, "Accept": "text/html" },
-      cf: { cacheTtl: 300, cacheEverything: true }
+    const clientId = await getClientId();
+    return jsonResponse({ client_id: clientId }, 200, {
+      "Cache-Control": "public, max-age=900"
     });
-    if (!home.ok) {
-      return jsonResponse({ error: "SoundCloud homepage returned " + home.status }, 502);
-    }
-
-    const html = await home.text();
-    const direct = html.match(/client_id\s*[:=]\s*["']([A-Za-z0-9]{32})["']/);
-    if (direct) {
-      return jsonResponse({ client_id: direct[1] }, 200, {
-        "Cache-Control": "public, max-age=900"
-      });
-    }
-
-    const assets = [...html.matchAll(/src=["'](https:\/\/a-v2\.sndcdn\.com\/assets\/[^"']+\.js)["']/g)]
-      .map(match => match[1])
-      .slice(-16)
-      .reverse();
-
-    for (const asset of assets) {
-      try {
-        const response = await fetch(asset, {
-          headers: { "User-Agent": USER_AGENT },
-          cf: { cacheTtl: 300, cacheEverything: true }
-        });
-        if (!response.ok) continue;
-        const script = await response.text();
-        const found = script.match(/client_id\s*[:=]\s*["']([A-Za-z0-9]{32})["']/);
-        if (found) {
-          return jsonResponse({ client_id: found[1] }, 200, {
-            "Cache-Control": "public, max-age=900"
-          });
-        }
-      } catch (_) {
-        // Try the next public SoundCloud frontend asset.
-      }
-    }
-
-    return jsonResponse({
-      error: "SoundCloud client_id was not found in public web assets"
-    }, 502);
   } catch (error) {
-    return jsonResponse({
-      error: "Could not discover SoundCloud client_id",
-      detail: error && error.message ? error.message : "Unknown error"
-    }, 502);
+    return errorResponse(error, "Could not discover SoundCloud client_id");
   }
 }
 
@@ -332,6 +415,208 @@ async function handleHlsStream(request, trackId) {
   }
 }
 
+// Resolves a track to a progressive audio URL on SoundCloud's CDN. The result is
+// memoised for a short time, so repeated plays and Range requests of the same
+// track do not repeat the metadata and transcoding lookups.
+function resolveProgressiveStream(trackId, clientId) {
+  return remember(streamKey(trackId, clientId), STREAM_URL_TTL_MS, () => resolveProgressiveStreamUncached(trackId, clientId));
+}
+
+function streamKey(trackId, clientId) {
+  return "stream:" + trackId + ":" + clientId;
+}
+
+async function resolveProgressiveStreamUncached(trackId, clientId) {
+  // Official SoundCloud track metadata gives the authorised progressive
+  // transcoding URL. No third-party downloader is used.
+  const trackURL = new URL("/tracks/" + trackId, SOUNDCLOUD_API);
+  trackURL.searchParams.set("client_id", clientId);
+  const metadataResponse = await soundcloudFetch(trackURL.toString(), {
+    method: "GET",
+    headers: {
+      "Accept": "application/json",
+      "Origin": "https://soundcloud.com",
+      "Referer": "https://soundcloud.com/",
+      "User-Agent": USER_AGENT
+    },
+    cf: { cacheTtl: 0 }
+  }, "SoundCloud track lookup");
+  if (!metadataResponse.ok) {
+    await discardBody(metadataResponse);
+    throw new ProxyError(metadataResponse.status === 404 ? 404 : 502, "SoundCloud track lookup failed", {
+      upstream_status: metadataResponse.status
+    });
+  }
+
+  let track = null;
+  try {
+    track = await metadataResponse.json();
+  } catch (error) {
+    throw new ProxyError(502, "SoundCloud returned invalid track metadata", { detail: errorDetail(error) });
+  }
+  if (!track || track.streamable === false || track.access === "blocked") {
+    throw new ProxyError(403, "This SoundCloud track is not streamable");
+  }
+
+  const transcodings = track.media && Array.isArray(track.media.transcodings)
+    ? track.media.transcodings
+    : [];
+  const progressive = transcodings.find(item =>
+    item && item.format && item.format.protocol === "progressive" &&
+    item.format.mime_type === "audio/mpeg" && typeof item.url === "string"
+  ) || transcodings.find(item =>
+    item && item.format && item.format.protocol === "progressive" && typeof item.url === "string"
+  );
+  if (!progressive) {
+    throw new ProxyError(415, "SoundCloud did not provide a progressive audio stream for this track", {
+      formats: transcodings.map(item => item && item.format ? item.format.protocol + "/" + item.format.mime_type : "unknown")
+    });
+  }
+
+  let transcodingURL;
+  try {
+    transcodingURL = new URL(progressive.url);
+  } catch (error) {
+    throw new ProxyError(502, "SoundCloud returned an invalid stream URL", { detail: errorDetail(error) });
+  }
+  if (transcodingURL.hostname !== "api-v2.soundcloud.com") {
+    throw new ProxyError(502, "Unexpected SoundCloud stream host");
+  }
+  transcodingURL.searchParams.set("client_id", clientId);
+  if (typeof track.track_authorization === "string" && track.track_authorization) {
+    transcodingURL.searchParams.set("track_authorization", track.track_authorization);
+  }
+
+  // The transcoding endpoint answers with JSON that holds a short-lived CDN URL.
+  const resolveResponse = await soundcloudFetch(transcodingURL.toString(), {
+    method: "GET",
+    headers: {
+      "Accept": "application/json, */*;q=0.8",
+      "Origin": "https://soundcloud.com",
+      "Referer": "https://soundcloud.com/",
+      "User-Agent": USER_AGENT
+    },
+    redirect: "follow"
+  }, "SoundCloud stream resolution");
+  if (!resolveResponse.ok) {
+    await discardBody(resolveResponse);
+    throw new ProxyError(502, "SoundCloud stream resolution failed", { upstream_status: resolveResponse.status });
+  }
+
+  const resolvedType = (resolveResponse.headers.get("Content-Type") || "").toLowerCase();
+  let audioURL = transcodingURL.toString();
+  if (resolvedType.includes("application/json")) {
+    let payload = null;
+    try { payload = await resolveResponse.json(); } catch (_) { payload = null; }
+    if (!payload || typeof payload.url !== "string") {
+      throw new ProxyError(502, "SoundCloud returned no playable audio URL");
+    }
+    let cdnURL;
+    try {
+      cdnURL = new URL(payload.url);
+    } catch (error) {
+      throw new ProxyError(502, "SoundCloud returned an invalid CDN URL", { detail: errorDetail(error) });
+    }
+    if (!isAllowedSoundCloudHost(cdnURL.hostname)) {
+      throw new ProxyError(502, "Unexpected SoundCloud CDN host");
+    }
+    audioURL = cdnURL.toString();
+  } else {
+    // Not JSON: the transcoding URL itself serves the audio.
+    await discardBody(resolveResponse);
+  }
+
+  return { url: audioURL, mimeType: progressive.format.mime_type || "audio/mpeg" };
+}
+
+const AUDIO_RETRY_STATUSES = new Set([401, 403, 404, 410]);
+
+function requestAudio(url, method, range, ifRange) {
+  const headers = new Headers({
+    "Accept": "audio/*,*/*;q=0.9",
+    "Origin": "https://soundcloud.com",
+    "Referer": "https://soundcloud.com/",
+    "User-Agent": USER_AGENT
+  });
+  if (range) headers.set("Range", range);
+  if (ifRange) headers.set("If-Range", ifRange);
+  return soundcloudFetch(url, { method, headers, redirect: "follow" }, "SoundCloud audio request");
+}
+
+async function openProgressiveAudio(trackId, clientId, method, range, ifRange) {
+  let stream = await resolveProgressiveStream(trackId, clientId);
+  let upstream = await requestAudio(stream.url, method, range, ifRange);
+  if (AUDIO_RETRY_STATUSES.has(upstream.status)) {
+    // A cached CDN URL may have expired. Resolve once more before failing.
+    await discardBody(upstream);
+    forget(streamKey(trackId, clientId));
+    stream = await resolveProgressiveStream(trackId, clientId);
+    upstream = await requestAudio(stream.url, method, range, ifRange);
+  }
+  return { upstream, mimeType: stream.mimeType };
+}
+
+async function buildAudioResponse(upstream, method, range, mimeType) {
+  const contentRange = upstream.headers.get("Content-Range");
+
+  if (upstream.status === 416) {
+    await discardBody(upstream);
+    const headers = audioResponseHeaders(upstream, mimeType);
+    headers.delete("Content-Length");
+    if (contentRange) headers.set("Content-Range", contentRange);
+    return new Response(null, { status: 416, headers });
+  }
+
+  if (!upstream.ok) {
+    await discardBody(upstream);
+    throw new ProxyError(502, "SoundCloud audio stream request failed", {
+      upstream_status: upstream.status,
+      upstream_content_type: upstream.headers.get("Content-Type") || "unknown"
+    });
+  }
+
+  const finalContentType = (upstream.headers.get("Content-Type") || "").toLowerCase();
+  if (finalContentType.includes("text/html") || finalContentType.includes("application/json")) {
+    await discardBody(upstream);
+    throw new ProxyError(502, "SoundCloud returned an error document instead of audio", {
+      upstream_status: upstream.status,
+      upstream_content_type: finalContentType
+    });
+  }
+
+  if (upstream.status === 206 && (!contentRange || !/^bytes \d+-\d+\/(?:\d+|\*)$/.test(contentRange))) {
+    await discardBody(upstream);
+    throw new ProxyError(502, "SoundCloud returned an incomplete partial audio response", {
+      upstream_status: upstream.status,
+      upstream_content_range: contentRange || null
+    });
+  }
+
+  const headers = audioResponseHeaders(upstream, mimeType);
+  let body = method === "HEAD" ? null : upstream.body;
+  let status = upstream.status;
+
+  // SoundCloud's CDN normally honours Range itself. If it answered a ranged
+  // request with the whole file, cut the requested window out here.
+  const totalHeader = upstream.headers.get("Content-Length");
+  if (range && upstream.status === 200 && totalHeader && body) {
+    const total = Number(totalHeader);
+    const byteRange = parseByteRange(range, total);
+    if (!byteRange) {
+      await discardBody(upstream);
+      headers.set("Content-Range", `bytes */${total}`);
+      headers.delete("Content-Length");
+      return new Response(null, { status: 416, headers });
+    }
+    status = 206;
+    body = sliceStream(upstream.body, byteRange.start, byteRange.length);
+    headers.set("Content-Range", `bytes ${byteRange.start}-${byteRange.end}/${total}`);
+    headers.set("Content-Length", String(byteRange.length));
+  }
+
+  return new Response(body, { status, headers });
+}
+
 async function handleTrackStream(request, trackId) {
   if (request.method !== "GET" && request.method !== "HEAD") {
     return jsonResponse({ error: "Method not allowed" }, 405, { Allow: "GET, HEAD" });
@@ -347,170 +632,12 @@ async function handleTrackStream(request, trackId) {
   }
 
   try {
-    // Read the official SoundCloud track metadata to obtain its authorised
-    // progressive audio transcoding URL. No third-party downloader is used.
-    const trackURL = new URL("/tracks/" + trackId, SOUNDCLOUD_API);
-    trackURL.searchParams.set("client_id", clientId);
-    const metadataResponse = await fetch(trackURL.toString(), {
-      method: "GET",
-      headers: {
-        "Accept": "application/json",
-        "Origin": "https://soundcloud.com",
-        "Referer": "https://soundcloud.com/",
-        "User-Agent": USER_AGENT
-      },
-      cf: { cacheTtl: 0 }
-    });
-
-    if (!metadataResponse.ok) {
-      return jsonResponse({
-        error: "SoundCloud track lookup failed",
-        upstream_status: metadataResponse.status
-      }, metadataResponse.status === 404 ? 404 : 502);
-    }
-
-    const track = await metadataResponse.json();
-    if (!track || track.streamable === false || track.access === "blocked") {
-      return jsonResponse({ error: "This SoundCloud track is not streamable" }, 403);
-    }
-
-    const transcodings = track.media && Array.isArray(track.media.transcodings)
-      ? track.media.transcodings
-      : [];
-    const progressive = transcodings.find(item =>
-      item &&
-      item.format &&
-      item.format.protocol === "progressive" &&
-      item.format.mime_type === "audio/mpeg" &&
-      typeof item.url === "string"
-    ) || transcodings.find(item =>
-      item &&
-      item.format &&
-      item.format.protocol === "progressive" &&
-      typeof item.url === "string"
-    );
-
-    if (!progressive) {
-      return jsonResponse({
-        error: "SoundCloud did not provide a progressive audio stream for this track"
-      }, 415);
-    }
-
-    const transcodingURL = new URL(progressive.url);
-    if (transcodingURL.hostname !== "api-v2.soundcloud.com") {
-      return jsonResponse({ error: "Unexpected SoundCloud stream host" }, 502);
-    }
-    transcodingURL.searchParams.set("client_id", clientId);
-    if (typeof track.track_authorization === "string" && track.track_authorization) {
-      transcodingURL.searchParams.set("track_authorization", track.track_authorization);
-    }
-
-    const streamHeaders = new Headers({
-      "Accept": "audio/*,*/*;q=0.9",
-      "Origin": "https://soundcloud.com",
-      "Referer": "https://soundcloud.com/",
-      "User-Agent": USER_AGENT
-    });
     const range = request.headers.get("Range");
-    if (range) streamHeaders.set("Range", range);
     const ifRange = request.headers.get("If-Range");
-    if (ifRange) streamHeaders.set("If-Range", ifRange);
-
-    let audioResponse = await fetch(transcodingURL.toString(), {
-      method: request.method,
-      headers: streamHeaders,
-      redirect: "follow"
-    });
-
-    // Some SoundCloud edge responses wrap the final CDN URL in JSON.
-    const audioType = audioResponse.headers.get("Content-Type") || "";
-    if (audioResponse.ok && audioType.includes("application/json")) {
-      let payload = null;
-      try { payload = await audioResponse.json(); } catch (_) {}
-      if (!payload || typeof payload.url !== "string") {
-        return jsonResponse({ error: "SoundCloud returned no playable audio URL" }, 502);
-      }
-      const finalURL = new URL(payload.url);
-      if (!finalURL.hostname.endsWith(".sndcdn.com") &&
-          finalURL.hostname !== "sndcdn.com" &&
-          !finalURL.hostname.endsWith(".soundcloud.com")) {
-        return jsonResponse({ error: "Unexpected SoundCloud CDN host" }, 502);
-      }
-      audioResponse = await fetch(finalURL.toString(), {
-        method: request.method,
-        headers: streamHeaders,
-        redirect: "follow"
-      });
-    }
-
-    if (!audioResponse.ok) {
-      return jsonResponse({
-        error: "SoundCloud audio stream request failed",
-        upstream_status: audioResponse.status,
-        upstream_content_type: audioResponse.headers.get("Content-Type") || "unknown"
-      }, 502);
-    }
-
-    const finalContentType = (audioResponse.headers.get("Content-Type") || "").toLowerCase();
-    if (finalContentType.includes("text/html") || finalContentType.includes("application/json")) {
-      return jsonResponse({
-        error: "SoundCloud returned an error document instead of audio",
-        upstream_status: audioResponse.status,
-        upstream_content_type: finalContentType
-      }, 502);
-    }
-
-    const requestedRange = Boolean(range);
-    const contentRange = audioResponse.headers.get("Content-Range");
-    if (audioResponse.status === 206 && (!contentRange || !/^bytes \d+-\d+\/(?:\d+|\*)$/.test(contentRange))) {
-      return jsonResponse({
-        error: "SoundCloud returned an incomplete partial audio response",
-        upstream_status: audioResponse.status,
-        upstream_content_range: contentRange || null
-      }, 502);
-    }
-
-    let responseBody = request.method === "HEAD" ? null : audioResponse.body;
-    let responseStatus = audioResponse.status;
-    let responseRange = contentRange;
-    if (requestedRange && audioResponse.status === 200) {
-      const total = Number(audioResponse.headers.get("Content-Length"));
-      const byteRange = parseByteRange(range, total);
-      if (!byteRange || !audioResponse.body) {
-        return jsonResponse({
-          error: "SoundCloud ignored the requested audio range",
-          upstream_status: audioResponse.status,
-          upstream_content_length: audioResponse.headers.get("Content-Length") || null
-        }, 502);
-      }
-      responseStatus = 206;
-      responseRange = `bytes ${byteRange.start}-${byteRange.end}/${total}`;
-      responseBody = request.method === "HEAD" ? null : sliceStream(audioResponse.body, byteRange.start, byteRange.length);
-    }
-
-    const responseHeaders = audioResponseHeaders(
-      audioResponse,
-      progressive.format.mime_type || "audio/mpeg"
-    );
-    if (responseRange) responseHeaders.set("Content-Range", responseRange);
-    if (requestedRange && responseStatus === 206) {
-      const rangeTotal = responseRange && responseRange.match(/\/(\d+|\*)$/);
-      const rangeStart = responseRange && responseRange.match(/^bytes (\d+)-/);
-      const rangeEnd = responseRange && responseRange.match(/^bytes \d+-(\d+)/);
-      if (rangeStart && rangeEnd && rangeTotal && rangeTotal[1] !== "*") {
-        responseHeaders.set("Content-Length", String(Number(rangeEnd[1]) - Number(rangeStart[1]) + 1));
-      }
-    }
-
-    return new Response(responseBody, {
-      status: responseStatus,
-      headers: responseHeaders
-    });
+    const { upstream, mimeType } = await openProgressiveAudio(trackId, clientId, request.method, range, ifRange);
+    return await buildAudioResponse(upstream, request.method, range, mimeType);
   } catch (error) {
-    return jsonResponse({
-      error: "Could not resolve SoundCloud audio stream",
-      detail: error && error.message ? error.message : "Unknown error"
-    }, 502);
+    return errorResponse(error, "Could not resolve SoundCloud audio stream");
   }
 }
 
