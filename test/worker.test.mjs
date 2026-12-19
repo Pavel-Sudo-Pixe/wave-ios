@@ -54,10 +54,14 @@ function installSoundCloud(options = {}) {
       }
       return Response.json({
         streamable: true, access: "playable", track_authorization: "auth",
-        media: { transcodings: [{ format: { protocol: "progressive", mime_type: "audio/mpeg" },
-          url: "https://api-v2.soundcloud.com/media/progressive" },
-        { format: { protocol: "hls", mime_type: "audio/mpeg" },
-          url: "https://api-v2.soundcloud.com/media/hls" }] }
+        media: { transcodings: [
+          { format: { protocol: "progressive", mime_type: "audio/mpeg" },
+            url: "https://api-v2.soundcloud.com/media/progressive" },
+          ...(options.includeHls === false ? [] : [
+            { format: { protocol: "hls", mime_type: "audio/mpeg" },
+              url: "https://api-v2.soundcloud.com/media/hls" }
+          ])
+        ] }
       });
     }
 
@@ -360,4 +364,15 @@ test("the Worker never throws: an asset failure becomes a JSON 500", async () =>
   const response = await worker.fetch(new Request(`${BASE}/index.html`), env);
   assert.equal(response.status, 500);
   assert.equal((await response.json()).error, "internal_error");
+});
+
+test("HLS-unavailable tracks advertise progressive fallback instead of a dead-end 415", async () => {
+  const worker = await loadWorker();
+  installSoundCloud({ includeHls: false });
+  const env = { ASSETS: fakeAssets(), CLIENT_ID_CACHE: fakeKV({ client_id: VALID_ID }) };
+  const response = await worker.fetch(new Request(`${BASE}/api/stream-hls/${TRACK_ID}?client_id=${VALID_ID}`), env);
+  assert.equal(response.status, 415);
+  const body = await response.json();
+  assert.equal(body.fallback, "progressive");
+  assert.deepEqual(body.formats, ["progressive/audio/mpeg"]);
 });
