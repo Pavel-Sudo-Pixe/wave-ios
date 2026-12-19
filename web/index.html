@@ -2038,6 +2038,9 @@
         // progressive stream on the next tap; otherwise iOS would retry HLS forever.
         const HLS_FAILED_IDS = new Set();
         let WANT_PLAY = false;
+        // True while the <audio> element plays the silent unlock clip started
+        // by a user tap (see primeAudio). Media events are ignored meanwhile.
+        let PRIMING = false;
         let SEEKING = false;
         let BUSY = false;
         let LOGIN_CHECKED = false;
@@ -2703,6 +2706,7 @@
             AUDIO_EL.volume = Math.max(0, Math.min(1, PREFS.volume / 100));
 
             AUDIO_EL.addEventListener('playing', () => {
+                if (PRIMING) return;
                 STARTED = true;
                 PLAYING = true;
                 document.body.classList.add('playing');
@@ -2725,11 +2729,14 @@
             });
 
             AUDIO_EL.addEventListener('ended', () => {
+                // The silent unlock clip ends after 0.1 s; that must not skip tracks.
+                if (PRIMING) { PRIMING = false; return; }
                 PLAYING = false;
                 nextTrack();
             });
 
             AUDIO_EL.addEventListener('loadedmetadata', () => {
+                if (PRIMING) return;
                 const t = QUEUE[IDX];
                 const duration = AUDIO_EL.duration;
                 if (t && Number.isFinite(duration) && duration > 0) {
@@ -2740,7 +2747,7 @@
             });
 
             AUDIO_EL.addEventListener('timeupdate', () => {
-                if (SEEKING) return;
+                if (SEEKING || PRIMING) return;
                 const t = QUEUE[IDX];
                 if (!t) return;
                 const duration = Number.isFinite(AUDIO_EL.duration) && AUDIO_EL.duration > 0
@@ -2760,7 +2767,7 @@
             });
 
             AUDIO_EL.addEventListener('error', () => {
-                if (!AUDIO_EL.src) return;
+                if (PRIMING || !AUDIO_EL.src) return;
                 const token = Number(AUDIO_EL.dataset.loadToken || 0);
                 if (token !== LOAD_TOKEN) return;
                 const code = AUDIO_EL.error ? AUDIO_EL.error.code : 0;
@@ -2970,16 +2977,54 @@
             }
         }
 
+        let silentURL = '';
+        function silentWavURL() {
+            // 0.1 s of 8-bit silence, used only to unlock the <audio> element.
+            if (silentURL) return silentURL;
+            const rate = 8000, samples = 800;
+            const buffer = new ArrayBuffer(44 + samples);
+            const view = new DataView(buffer);
+            const ascii = (offset, text) => { for (let i = 0; i < text.length; i++) view.setUint8(offset + i, text.charCodeAt(i)); };
+            ascii(0, 'RIFF'); view.setUint32(4, 36 + samples, true); ascii(8, 'WAVE');
+            ascii(12, 'fmt '); view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+            view.setUint32(24, rate, true); view.setUint32(28, rate, true); view.setUint16(32, 1, true); view.setUint16(34, 8, true);
+            ascii(36, 'data'); view.setUint32(40, samples, true);
+            new Uint8Array(buffer, 44).fill(128);
+            silentURL = URL.createObjectURL(new Blob([buffer], { type: 'audio/wav' }));
+            return silentURL;
+        }
+
+        function primeAudio() {
+            // Call synchronously from a tap. iOS WebKit (and Telegram's WebView)
+            // only allow later play() calls on an element that was started from a
+            // user gesture, and wave building awaits network before it can play.
+            if (!AUDIO_EL) bindAudioEvents();
+            if (PLAYING) return;
+            clearHlsPlayback();
+            PRIMING = true;
+            try {
+                AUDIO_EL.src = silentWavURL();
+                const result = AUDIO_EL.play();
+                if (result && result.catch) result.catch(() => { PRIMING = false; });
+            } catch (error) {
+                PRIMING = false;
+                console.debug('[SCWave] audio unlock skipped', error);
+            }
+        }
+
         function playCurrent() {
             if (IDX < 0 || !QUEUE[IDX]) return;
             if (!AUDIO_EL) bindAudioEvents();
+
+            const wasPriming = PRIMING;
+            PRIMING = false;
 
             const t = QUEUE[IDX];
             STARTED = false;
             updateNow();
             showPlayer();
 
-            if (AUDIO_EL.dataset.streamMode === 'hls' && HLS_TRACK_ID === String(t.id)) {
+            if (!wasPriming && AUDIO_EL.dataset.streamMode === 'hls' && HLS_TRACK_ID === String(t.id)) {
                 WANT_PLAY = true;
                 playAudioElement('HLS resume');
                 return;
@@ -3103,13 +3148,7 @@
                 const seenKeys = new Set(likedTracks.map(t => normKey(t.title)));
                 const seeds = likedTracks.slice(0, Math.min(SEEDS, likedTracks.length));
 
-                const chunks = [];
-                for (let i = 0; i < seeds.length; i += 4) chunks.push(seeds.slice(i, i + 4));
-                const results = [];
-                for (const chunk of chunks) {
-                    const parts = await Promise.all(chunk.map(t => scRelated(t.id)));
-                    results.push(...parts.flat());
-                }
+                const results = (await Promise.all(seeds.map(t => scRelated(t.id)))).flat();
 
                 const found = [];
                 for (const t of results) {
@@ -4169,12 +4208,12 @@
             $('#scLink').innerHTML = ic('ext');
             $('.o-play').innerHTML = ic('play');
 
-            $('#orb').onclick = () => buildWave();
+            $('#orb').onclick = () => { if (!BUSY) { primeAudio(); buildWave(); } };
             $('#bSet').onclick = openSettings;
             $('#bClose').onclick = closeSettings;
             $('#mSet').onclick = e => { if (e.target.id === 'mSet') closeSettings(); };
             $('#bQ').onclick = () => { $('#queue').hidden = !$('#queue').hidden; };
-            $('#bWave').onclick = () => { if (!BUSY) buildWave(); };
+            $('#bWave').onclick = () => { if (!BUSY) { primeAudio(); buildWave(); } };
 
             $('#bSearch').onclick = openSearch;
             $('#bSearchClose').onclick = closeSearch;
@@ -4344,6 +4383,9 @@
             updateHero();
             bindEvents();
             updateAccountUI();
+            // Resolve the public client_id in the background so the first tap
+            // never waits on it. Failures are reported when the user acts.
+            if (!CFG.client_id) ensureClientId().catch(() => {});
             await checkLoginAfterReload();
             if (CFG.client_id && (CFG.token || CFG.user)) {
                 try { await scMe(); } catch (e) { console.log('auth check:', e.message); }
