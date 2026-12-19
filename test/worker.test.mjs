@@ -140,6 +140,35 @@ test("client_id scrape failure from the homepage returns 503", async () => {
   await expect503(await worker.fetch(new Request(`${BASE}/api/client-id`), env));
 });
 
+test("client_id discovery finds IDs in current SoundCloud script bundles", async () => {
+  const worker = await loadWorker();
+  const calls = [];
+  globalThis.fetch = async input => {
+    const url = new URL(typeof input === "string" ? input : input.url);
+    calls.push(url.toString());
+    if (url.hostname === "soundcloud.com") {
+      return new Response(
+        '<script src="//a-v2.sndcdn.com/assets/first.js"></script>' +
+        '<script src="https://a-v2.sndcdn.com/assets/second.js?v=1"></script>',
+        { status: 200, headers: { "Content-Type": "text/html" } }
+      );
+    }
+    if (url.hostname === "a-v2.sndcdn.com" && url.pathname.endsWith("/first.js")) {
+      return new Response('window.config = { client_id: "' + VALID_ID + '" };', { status: 200 });
+    }
+    if (url.hostname === "a-v2.sndcdn.com" && url.pathname.endsWith("/second.js")) {
+      return new Response("window.bundle = true;", { status: 200 });
+    }
+    return new Response("not found", { status: 404 });
+  };
+
+  const response = await worker.fetch(new Request(`${BASE}/api/client-id`), { ASSETS: fakeAssets() });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { client_id: VALID_ID });
+  assert.ok(calls.includes("https://a-v2.sndcdn.com/assets/first.js"));
+  assert.ok(calls.includes("https://a-v2.sndcdn.com/assets/second.js?v=1"));
+});
+
 test("client_id is scraped once, stored in KV with a 3 hour TTL, then served from KV", async () => {
   const worker = await loadWorker();
   const calls = installSoundCloud();
