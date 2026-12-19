@@ -2966,6 +2966,19 @@
                     AUDIO_EL.dataset.streamMode = 'progressive';
                     $('#bPlay').innerHTML = ic('play');
 
+                    let manifestError = null;
+                    try { manifestError = responseText ? JSON.parse(responseText) : null; } catch (e) {}
+
+                    // Some SoundCloud tracks expose only a progressive stream.
+                    // A 415 from our HLS route explicitly advertises that fallback;
+                    // switch formats automatically instead of leaving playback stopped.
+                    if (status === 415 && manifestError && manifestError.fallback === 'progressive') {
+                        HLS_FAILED_IDS.add(String(track.id));
+                        toast('У этого трека нет HLS. Переключаюсь на обычный аудиопоток…');
+                        playCurrent();
+                        return;
+                    }
+
                     const statusText = status ? ' (HTTP ' + status + ')' : '';
                     const detailText = responseText ? ': ' + responseText : '';
                     toast('Не удалось загрузить HLS-манифест' + statusText + detailText, true);
