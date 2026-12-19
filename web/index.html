@@ -2039,19 +2039,38 @@
         function ensureHlsLibrary() {
             if (window.Hls) return Promise.resolve(window.Hls);
             if (hlsLibraryPromise) return hlsLibraryPromise;
-            hlsLibraryPromise = new Promise((resolve, reject) => {
-                const script = document.createElement('script');
-                script.src = 'https://cdn.jsdelivr.net/npm/hls.js@1.5.18/dist/hls.min.js';
-                script.async = true;
-                script.onload = () => window.Hls
-                    ? resolve(window.Hls)
-                    : reject(new Error('HLS library did not initialize'));
-                script.onerror = () => reject(new Error('Не удалось загрузить HLS-модуль'));
-                document.head.appendChild(script);
-            }).catch(error => {
+
+            const sources = [
+                'https://cdn.jsdelivr.net/npm/hls.js@1.5.18/dist/hls.min.js',
+                'https://unpkg.com/hls.js@1.5.18/dist/hls.min.js'
+            ];
+
+            hlsLibraryPromise = (async () => {
+                let lastError = null;
+                for (const source of sources) {
+                    try {
+                        await new Promise((resolve, reject) => {
+                            const script = document.createElement('script');
+                            script.src = source;
+                            script.async = true;
+                            script.crossOrigin = 'anonymous';
+                            script.onload = () => window.Hls
+                                ? resolve()
+                                : reject(new Error('HLS library did not initialize'));
+                            script.onerror = () => reject(new Error('Cannot load ' + source));
+                            document.head.appendChild(script);
+                        });
+                        return window.Hls;
+                    } catch (error) {
+                        lastError = error;
+                    }
+                }
+                throw lastError || new Error('Не удалось загрузить HLS-модуль');
+            })().catch(error => {
                 hlsLibraryPromise = null;
                 throw error;
             });
+
             return hlsLibraryPromise;
         }
         // Track ids whose native HLS source failed on iOS. Those tracks use the
