@@ -154,6 +154,127 @@ async function handleStreamStatus(request, trackId) {
   }
 }
 
+
+function isAllowedSoundCloudHost(hostname) {
+  return hostname === "api-v2.soundcloud.com" || hostname === "sndcdn.com" ||
+    hostname.endsWith(".sndcdn.com") || hostname === "soundcloud.com" ||
+    hostname.endsWith(".soundcloud.com");
+}
+function addTrackAuth(url, clientId, track) {
+  const target = new URL(url);
+  target.searchParams.set("client_id", clientId);
+  if (track && typeof track.track_authorization === "string" && track.track_authorization) target.searchParams.set("track_authorization", track.track_authorization);
+  return target;
+}
+function hlsResourceProxyUrl(value, requestUrl) {
+  const proxy = new URL("/api/hls-resource", new URL(requestUrl).origin);
+  proxy.searchParams.set("url", value);
+  return proxy.toString();
+}
+function rewriteHlsPlaylist(source, baseUrl, requestUrl) {
+  const rewrite = value => {
+    const trimmed = value.trim();
+    if (!trimmed || trimmed.startsWith("data:")) return value;
+    let absolute;
+    try { absolute = new URL(trimmed, baseUrl); } catch (_) { return value; }
+    return isAllowedSoundCloudHost(absolute.hostname) ? hlsResourceProxyUrl(absolute.toString(), requestUrl) : value;
+  };
+  return source.split(/\r?\n/).map(line => {
+    const trimmed = line.trim();
+    if (!trimmed) return line;
+    if (trimmed.startsWith("#")) return line.replace(/URI="([^"]+)"/g, (_, uri) => 'URI="' + rewrite(uri) + '"');
+    return rewrite(line);
+  }).join("\n");
+}
+async function handleHlsResource(request) {
+  if (request.method !== "GET" && request.method !== "HEAD") return jsonResponse({ error: "Method not allowed" }, 405, { Allow: "GET, HEAD" });
+  const rawUrl = new URL(request.url).searchParams.get("url");
+  if (!rawUrl) return jsonResponse({ error: "Missing HLS resource URL" }, 400);
+  let target;
+  try { target = new URL(rawUrl); } catch (_) { return jsonResponse({ error: "Invalid HLS resource URL" }, 400); }
+  if (target.protocol !== "https:" || !isAllowedSoundCloudHost(target.hostname)) return jsonResponse({ error: "HLS resource host is not allowed" }, 403);
+  const headers = new Headers({ "Accept": "*/*", "Origin": "https://soundcloud.com", "Referer": "https://soundcloud.com/", "User-Agent": USER_AGENT });
+  const range = request.headers.get("Range");
+  if (range) headers.set("Range", range);
+  try {
+    const upstream = await fetch(target.toString(), { method: request.method, headers, redirect: "follow" });
+    if (!upstream.ok) return jsonResponse({ error: "SoundCloud HLS resource failed", upstream_status: upstream.status }, 502);
+    const contentType = upstream.headers.get("Content-Type") || "";
+    const finalUrl = upstream.url || target.toString();
+    const isPlaylist = contentType.toLowerCase().includes("mpegurl") || /\.m3u8(?:$|[?])/i.test(finalUrl);
+    if (isPlaylist && request.method !== "HEAD") {
+      const body = await upstream.text();
+      if (!body.trimStart().startsWith("#EXTM3U")) return jsonResponse({ error: "SoundCloud returned an invalid HLS playlist" }, 502);
+      return new Response(rewriteHlsPlaylist(body, finalUrl, request.url), {
+        status: 200, headers: { "Content-Type": "application/vnd.apple.mpegurl; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" }
+      });
+    }
+    const responseHeaders = new Headers();
+    for (const name of ["Content-Type", "Content-Length", "Content-Range", "Accept-Ranges", "ETag", "Last-Modified"]) {
+      const value = upstream.headers.get(name);
+      if (value) responseHeaders.set(name, value);
+    }
+    responseHeaders.set("Cache-Control", "no-store");
+    responseHeaders.set("X-Content-Type-Options", "nosniff");
+    return new Response(request.method === "HEAD" ? null : upstream.body, { status: upstream.status, headers: responseHeaders });
+  } catch (error) {
+    return jsonResponse({ error: "HLS proxy failed", detail: error && error.message ? error.message : "Unknown error" }, 502);
+  }
+}
+async function handleHlsStream(request, trackId) {
+  if (request.method !== "GET" && request.method !== "HEAD") return jsonResponse({ error: "Method not allowed" }, 405, { Allow: "GET, HEAD" });
+  const clientId = new URL(request.url).searchParams.get("client_id");
+  if (!clientId) return jsonResponse({ error: "Missing SoundCloud client_id" }, 400);
+  try {
+    const metadataURL = new URL("/tracks/" + trackId, SOUNDCLOUD_API);
+    metadataURL.searchParams.set("client_id", clientId);
+    const metadataResponse = await fetch(metadataURL.toString(), {
+      headers: { "Accept": "application/json", "Origin": "https://soundcloud.com", "Referer": "https://soundcloud.com/", "User-Agent": USER_AGENT },
+      cf: { cacheTtl: 0 }
+    });
+    if (!metadataResponse.ok) return jsonResponse({ error: "SoundCloud track lookup failed", upstream_status: metadataResponse.status }, metadataResponse.status === 404 ? 404 : 502);
+    const track = await metadataResponse.json();
+    if (!track || track.streamable === false || track.access === "blocked") return jsonResponse({ error: "This SoundCloud track is not streamable" }, 403);
+    const transcodings = track.media && Array.isArray(track.media.transcodings) ? track.media.transcodings : [];
+    const candidates = transcodings.filter(item => item && item.format && item.format.protocol === "hls" && typeof item.url === "string");
+    candidates.sort((a, b) => Number((b.format.mime_type || "").includes("mpeg")) - Number((a.format.mime_type || "").includes("mpeg")));
+    const hls = candidates[0];
+    if (!hls) return jsonResponse({
+      error: "SoundCloud не предоставил ни Progressive, ни HLS-поток",
+      formats: transcodings.map(item => item && item.format ? item.format.protocol + "/" + item.format.mime_type : "unknown")
+    }, 415);
+    const transcodingURL = addTrackAuth(hls.url, clientId, track);
+    if (transcodingURL.hostname !== "api-v2.soundcloud.com") return jsonResponse({ error: "Unexpected SoundCloud transcoding host" }, 502);
+    let playlistResponse = await fetch(transcodingURL.toString(), {
+      headers: { "Accept": "application/vnd.apple.mpegurl, application/json, */*", "Origin": "https://soundcloud.com", "Referer": "https://soundcloud.com/", "User-Agent": USER_AGENT },
+      redirect: "follow"
+    });
+    const responseType = playlistResponse.headers.get("Content-Type") || "";
+    if (playlistResponse.ok && responseType.toLowerCase().includes("json")) {
+      let payload = null;
+      try { payload = await playlistResponse.json(); } catch (_) {}
+      if (!payload || typeof payload.url !== "string") return jsonResponse({ error: "SoundCloud не вернул URL HLS-плейлиста" }, 502);
+      const finalURL = new URL(payload.url);
+      if (!isAllowedSoundCloudHost(finalURL.hostname)) return jsonResponse({ error: "Unexpected SoundCloud HLS host" }, 502);
+      playlistResponse = await fetch(finalURL.toString(), {
+        headers: { "Accept": "application/vnd.apple.mpegurl, */*", "Origin": "https://soundcloud.com", "Referer": "https://soundcloud.com/", "User-Agent": USER_AGENT },
+        redirect: "follow"
+      });
+    }
+    if (!playlistResponse.ok) return jsonResponse({ error: "SoundCloud HLS playlist request failed", upstream_status: playlistResponse.status }, 502);
+    const playlist = await playlistResponse.text();
+    if (!playlist.trimStart().startsWith("#EXTM3U")) return jsonResponse({
+      error: "SoundCloud returned a non-HLS response", content_type: playlistResponse.headers.get("Content-Type") || "unknown"
+    }, 502);
+    const rewritten = rewriteHlsPlaylist(playlist, playlistResponse.url || transcodingURL.toString(), request.url);
+    return new Response(request.method === "HEAD" ? null : rewritten, {
+      status: 200, headers: { "Content-Type": "application/vnd.apple.mpegurl; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" }
+    });
+  } catch (error) {
+    return jsonResponse({ error: "Could not resolve SoundCloud HLS stream", detail: error && error.message ? error.message : "Unknown error" }, 502);
+  }
+}
+
 async function handleTrackStream(request, trackId) {
   if (request.method !== "GET" && request.method !== "HEAD") {
     return jsonResponse({ error: "Method not allowed" }, 405, { Allow: "GET, HEAD" });
@@ -312,6 +433,10 @@ export default {
       }
       return handleClientId();
     }
+
+    if (url.pathname === "/api/hls-resource") return handleHlsResource(request);
+    const hlsMatch = url.pathname.match(/^\/api\/stream-hls\/(\d+)$/);
+    if (hlsMatch) return handleHlsStream(request, hlsMatch[1]);
 
     const statusMatch = url.pathname.match(/^\/api\/stream-status\/(\d+)$/);
     if (statusMatch) {
