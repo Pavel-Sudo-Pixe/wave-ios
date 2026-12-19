@@ -2792,12 +2792,15 @@
 
             WATCHDOG = setTimeout(() => {
                 if (token !== LOAD_TOKEN || STARTED) return;
-                if (attempt < 1) playCurrent(attempt + 1);
-                else {
-                    toast('Трек не стартовал, пропускаю', true);
-                    nextTrack();
+                if (attempt < 1) {
+                    playCurrent(attempt + 1);
+                } else {
+                    // Telegram and mobile webviews may block autoplay.
+                    // Keep the selected track so the user can start it with a direct tap.
+                    $('#bPlay').innerHTML = ic('play');
+                    toast('Telegram заблокировал автозапуск. Нажми ▶, чтобы включить трек.', true);
                 }
-            }, 8000);
+            }, 10000);
         }
 
         function nextTrack() {
@@ -3981,8 +3984,19 @@
             });
 
             $('#bPlay').onclick = () => {
-                if (!WIDGET) return;
-                if (PLAYING) WIDGET.pause(); else WIDGET.play();
+                if (!WIDGET) {
+                    if (IDX >= 0 && QUEUE[IDX]) playCurrent(0);
+                    return;
+                }
+                if (PLAYING) {
+                    WIDGET.pause();
+                } else {
+                    // Call play directly inside the user's tap. This is important
+                    // for Telegram/iOS webviews that reject delayed autoplay.
+                    WANT_PLAY = true;
+                    WIDGET.setVolume(PREFS.volume);
+                    WIDGET.play();
+                }
             };
             $('#bNext').onclick = nextTrack;
             $('#bPrev').onclick = prevTrack;
