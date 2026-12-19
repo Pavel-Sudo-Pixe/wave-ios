@@ -88,7 +88,8 @@
   async function fetchClientId(id) {
     try {
       const response = await fetch("/api/client-id", {
-        headers: { Accept: "application/json" }, cache: "no-store"
+        headers: { Accept: "application/json" },
+        credentials: "same-origin"
       });
       deliver(id, response.status, await response.text());
     } catch (error) {
