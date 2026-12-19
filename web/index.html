@@ -2878,7 +2878,7 @@
                     const response = data.response || {};
                     const status = Number(response.code) || 0;
                     const responseText = typeof response.text === 'string'
-                        ? response.text.replace(/\\s+/g, ' ').slice(0, 180)
+                        ? response.text.replace(/\s+/g, ' ').slice(0, 180)
                         : '';
                     console.warn('[SCWave] fatal HLS error:', {
                         type: data.type,
