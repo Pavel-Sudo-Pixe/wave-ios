@@ -76,10 +76,17 @@
         body = bodyJSON;
         headers["Content-Type"] = "application/json";
       }
-      const response = await fetch(url.pathname + url.search, {
-        method, headers, body, credentials: "same-origin", cache: "no-store"
-      });
-      deliver(id, response.status, await response.text());
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 10000);
+      try {
+        const response = await fetch(url.pathname + url.search, {
+          method, headers, body, credentials: "same-origin", cache: "no-store",
+          signal: controller.signal
+        });
+        deliver(id, response.status, await response.text());
+      } finally {
+        clearTimeout(timer);
+      }
     } catch (error) {
       deliver(id, 0, { error: error && error.message ? error.message : "Network error" });
     }
@@ -87,11 +94,18 @@
 
   async function fetchClientId(id) {
     try {
-      const response = await fetch("/api/client-id", {
-        headers: { Accept: "application/json" },
-        credentials: "same-origin"
-      });
-      deliver(id, response.status, await response.text());
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 10000);
+      try {
+        const response = await fetch("/api/client-id", {
+          headers: { Accept: "application/json" },
+          credentials: "same-origin",
+          signal: controller.signal
+        });
+        deliver(id, response.status, await response.text());
+      } finally {
+        clearTimeout(timer);
+      }
     } catch (error) {
       deliver(id, 0, { error: error && error.message ? error.message : "SoundCloud client_id request failed" });
     }
