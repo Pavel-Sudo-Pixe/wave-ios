@@ -1123,6 +1123,21 @@
             pointer-events: none
         }
 
+        /* Expose SoundCloud's own controls if Telegram blocks scripted audio. */
+        body.sc-embed-fallback #sc {
+            position: fixed;
+            left: 12px;
+            bottom: max(12px, env(safe-area-inset-bottom));
+            width: calc(100vw - 24px);
+            height: 166px;
+            z-index: 99999;
+            border: 0;
+            border-radius: 12px;
+            background: #fff;
+            pointer-events: auto;
+            box-shadow: 0 8px 32px rgba(0,0,0,.35)
+        }
+
         #toast {
             position: fixed;
             left: 50%;
@@ -2704,6 +2719,7 @@
             });
 
             WIDGET.bind(ev.PLAY, () => {
+                document.body.classList.remove('sc-embed-fallback');
                 STARTED = true;
                 clearTimeout(WATCHDOG);
                 PLAYING = true;
@@ -2798,7 +2814,8 @@
                     // Telegram and mobile webviews may block autoplay.
                     // Keep the selected track so the user can start it with a direct tap.
                     $('#bPlay').innerHTML = ic('play');
-                    toast('Telegram заблокировал автозапуск. Нажми ▶, чтобы включить трек.', true);
+                    document.body.classList.add('sc-embed-fallback');
+                    toast('Нажми Play прямо в появившемся окне SoundCloud внизу.', true);
                 }
             }, 10000);
         }
@@ -4020,7 +4037,8 @@
                     WATCHDOG = setTimeout(() => {
                         if (token !== LOAD_TOKEN || STARTED) return;
                         $('#bPlay').innerHTML = ic('play');
-                        toast('SoundCloud не запустил этот трек во встроенном окне. Открой его по ссылке SoundCloud.', true);
+                        document.body.classList.add('sc-embed-fallback');
+                        toast('Нажми Play прямо в окне SoundCloud внизу.', true);
                     }, 10000);
                 } catch (e) {
                     $('#bPlay').innerHTML = ic('play');
