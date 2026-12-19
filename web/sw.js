@@ -1,4 +1,4 @@
-const CACHE_NAME = "scwave-shell-v3";
+const CACHE_NAME = "scwave-shell-v4";
 const SHELL = ["./", "./index.html", "./manifest.webmanifest", "./icon.svg", "./web-bridge.js"];
 
 self.addEventListener("install", event => {
