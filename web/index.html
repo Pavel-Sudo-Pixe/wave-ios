@@ -13,6 +13,7 @@
     <link rel="apple-touch-icon" href="./icon.svg">
     <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
     <script src="./web-bridge.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.18/dist/hls.min.js"></script>
     <title>SCWave — Моя волна</title>
     <style>
         * {
@@ -2031,6 +2032,9 @@
         let IDX = -1;
         let PLAYING = false;
         let AUDIO_EL = null;
+        let HLS_INSTANCE = null;
+        let HLS_TRACK_ID = null;
+        let WANT_PLAY = false;
         let SEEKING = false;
         let BUSY = false;
         let LOGIN_CHECKED = false;
@@ -2272,6 +2276,7 @@
                     if (result && result.catch) result.catch(() => {});
                 }
             } else if (cmd === 'pause') {
+                WANT_PLAY = false;
                 if (AUDIO_EL && PLAYING) AUDIO_EL.pause();
             } else if (cmd === 'next') nextTrack();
             else if (cmd === 'prev') prevTrack();
@@ -2760,25 +2765,109 @@
                 document.body.classList.remove('playing');
                 setVizCapture(false);
                 syncMedia();
-                const track = QUEUE[IDX];
-                const clientId = CFG.client_id;
-                const statusURL = track && clientId
-                    ? '/api/stream-status/' + encodeURIComponent(track.id) + '?client_id=' + encodeURIComponent(clientId)
-                    : '';
-                if (statusURL) {
-                    fetch(statusURL).then(r => r.json()).then(info => {
-                        const detail = info && (info.error || info.stage === 'audio_stream'
-                            ? (info.error || ('HTTP ' + info.status + ', ' + (info.content_type || 'тип неизвестен')))
-                            : '');
-                        toast(detail
-                            ? 'Не удалось получить звук: ' + detail
-                            : 'Поток доступен, но браузер Telegram не воспроизводит его. Попробуй открыть в Safari.',
-                            true);
-                    }).catch(() => toast('Ошибка аудиопотока (код ' + code + ').', true));
-                } else {
-                    toast('Ошибка аудиопотока (код ' + code + ').', true);
+                if (AUDIO_EL.dataset.streamMode !== 'hls') {
+                    const track = QUEUE[IDX];
+                    if (track) {
+                        startHlsFallback(track, token, code);
+                        return;
+                    }
                 }
+                showStreamFailure(QUEUE[IDX], code);
             });
+        }
+
+        function hlsURLForTrack(track) {
+            const url = new URL('/api/stream-hls/' + encodeURIComponent(track.id), window.location.href);
+            url.searchParams.set('client_id', CFG.client_id);
+            return url.toString();
+        }
+
+        function clearHlsPlayback() {
+            if (HLS_INSTANCE) {
+                try { HLS_INSTANCE.destroy(); } catch (e) {}
+                HLS_INSTANCE = null;
+            }
+            HLS_TRACK_ID = null;
+        }
+
+        function showStreamFailure(track, code) {
+            const statusURL = track && CFG.client_id
+                ? '/api/stream-status/' + encodeURIComponent(track.id) + '?client_id=' + encodeURIComponent(CFG.client_id)
+                : '';
+            if (!statusURL) {
+                toast('Не удалось получить аудио (код ' + code + ').', true);
+                return;
+            }
+            fetch(statusURL).then(r => r.json()).then(info => {
+                const formats = Array.isArray(info.formats) && info.formats.length
+                    ? ' Доступные форматы: ' + info.formats.join(', ') + '.'
+                    : '';
+                toast((info.error || 'SoundCloud не отдал аудиопоток.') + formats, true);
+            }).catch(() => toast('Не удалось проверить аудиопоток (код ' + code + ').', true));
+        }
+
+        function startHlsFallback(track, token, code) {
+            if (!track || token !== LOAD_TOKEN) return;
+            if (!CFG.client_id) {
+                showStreamFailure(track, code);
+                return;
+            }
+            WANT_PLAY = true;
+            const source = hlsURLForTrack(track);
+            AUDIO_EL.dataset.loadToken = String(token);
+            AUDIO_EL.dataset.streamMode = 'hls';
+            HLS_TRACK_ID = String(track.id);
+
+            const tryPlayback = () => {
+                if (token !== LOAD_TOKEN || !WANT_PLAY) return;
+                const promise = AUDIO_EL.play();
+                if (promise && promise.catch) promise.catch(error => {
+                    if (token !== LOAD_TOKEN) return;
+                    WANT_PLAY = false;
+                    $('#bPlay').innerHTML = ic('play');
+                    if (error && error.name === 'NotAllowedError') toast('HLS-поток подготовлен. Нажми Play ещё раз.', true);
+                    else {
+                        console.warn('[SCWave] HLS playback failed:', error);
+                        showStreamFailure(track, code);
+                    }
+                });
+            };
+
+            if (window.Hls && window.Hls.isSupported()) {
+                clearHlsPlayback();
+                HLS_TRACK_ID = String(track.id);
+                const hls = new window.Hls({ enableWorker: true, lowLatencyMode: false, backBufferLength: 45 });
+                HLS_INSTANCE = hls;
+                hls.on(window.Hls.Events.MEDIA_ATTACHED, () => {
+                    if (HLS_INSTANCE === hls) hls.loadSource(source);
+                });
+                hls.on(window.Hls.Events.MANIFEST_PARSED, () => {
+                    if (HLS_INSTANCE === hls) tryPlayback();
+                });
+                hls.on(window.Hls.Events.ERROR, (event, data) => {
+                    if (!data || !data.fatal || HLS_INSTANCE !== hls) return;
+                    console.warn('[SCWave] fatal HLS error:', data.type, data.details);
+                    WANT_PLAY = false;
+                    $('#bPlay').innerHTML = ic('play');
+                    toast('SoundCloud HLS: ' + (data.details || data.type || 'ошибка потока'), true);
+                });
+                hls.attachMedia(AUDIO_EL);
+                toast('Для этого трека используется HLS. Подготавливаю поток…');
+                return;
+            }
+
+            if (AUDIO_EL.canPlayType('application/vnd.apple.mpegurl')) {
+                clearHlsPlayback();
+                HLS_TRACK_ID = String(track.id);
+                AUDIO_EL.src = source;
+                AUDIO_EL.load();
+                tryPlayback();
+                toast('Подключён HLS-поток SoundCloud.');
+                return;
+            }
+
+            AUDIO_EL.dataset.streamMode = 'progressive';
+            showStreamFailure(track, code);
         }
 
         function streamURLForTrack(track) {
@@ -2805,28 +2894,43 @@
             updateNow();
             showPlayer();
 
+            if (AUDIO_EL.dataset.streamMode === 'hls' && HLS_TRACK_ID === String(t.id)) {
+                WANT_PLAY = true;
+                AUDIO_EL.dataset.loadToken = String(token);
+                const resume = AUDIO_EL.play();
+                if (resume && resume.catch) resume.catch(error => {
+                    WANT_PLAY = false;
+                    $('#bPlay').innerHTML = ic('play');
+                    if (error && error.name === 'NotAllowedError') toast('Нажми Play ещё раз, чтобы разрешить звук.', true);
+                    else console.warn('[SCWave] HLS resume failed:', error);
+                });
+                return;
+            }
+
+            clearHlsPlayback();
+            WANT_PLAY = false;
+            AUDIO_EL.pause();
+            AUDIO_EL.removeAttribute('src');
+            AUDIO_EL.load();
+            AUDIO_EL.dataset.streamMode = 'progressive';
+            WANT_PLAY = true;
+
             try {
                 const source = streamURLForTrack(t);
-                AUDIO_EL.pause();
                 AUDIO_EL.dataset.loadToken = String(token);
                 AUDIO_EL.volume = Math.max(0, Math.min(1, PREFS.volume / 100));
                 AUDIO_EL.src = source;
-
-                // This native audio call happens directly in SCWave's Play
-                // click handler, not through a cross-origin iframe API.
                 const result = AUDIO_EL.play();
-                if (result && result.catch) {
-                    result.catch(error => {
-                        if (token !== LOAD_TOKEN || (error && error.name === 'AbortError')) return;
-                        $('#bPlay').innerHTML = ic('play');
-                        if (error && error.name === 'NotAllowedError') {
-                            toast('Telegram заблокировал звук. Нажми Play ещё раз.', true);
-                        } else {
-                            console.warn('[SCWave] audio.play failed:', error);
-                        }
-                    });
-                }
+                if (result && result.catch) result.catch(error => {
+                    if (token !== LOAD_TOKEN || (error && error.name === 'AbortError')) return;
+                    $('#bPlay').innerHTML = ic('play');
+                    if (error && error.name === 'NotAllowedError') {
+                        WANT_PLAY = false;
+                        toast('Telegram заблокировал запуск. Нажми Play ещё раз.', true);
+                    } else console.warn('[SCWave] audio.play failed:', error);
+                });
             } catch (error) {
+                WANT_PLAY = false;
                 $('#bPlay').innerHTML = ic('play');
                 toast(error.message || 'Не удалось запустить аудио.', true);
             }
@@ -4009,6 +4113,7 @@
             bindAudioEvents();
             $('#bPlay').onclick = () => {
                 if (PLAYING && AUDIO_EL) {
+                    WANT_PLAY = false;
                     AUDIO_EL.pause();
                     return;
                 }
