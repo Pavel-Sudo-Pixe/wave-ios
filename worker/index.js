@@ -57,25 +57,50 @@ function isRejectedClientId(error) {
 
 // Every request the worker makes to SoundCloud goes through scFetch or
 // scFetchOk so that a network failure becomes a SoundCloudError (503).
+const UPSTREAM_HEADER_TIMEOUT_MS = 12000;
+const RETRYABLE_UPSTREAM_STATUSES = new Set([429, 500, 502, 503, 504]);
+
 async function scFetch(url, init, what) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), UPSTREAM_HEADER_TIMEOUT_MS);
   try {
-    return await fetch(url, init);
+    const requestInit = { ...(init || {}) };
+    // Preserve a caller-provided, shorter deadline (client ID discovery).
+    if (!requestInit.signal) requestInit.signal = controller.signal;
+    return await fetch(url, requestInit);
   } catch (error) {
     if (error && error.name === "AbortError") {
       throw new SoundCloudError("soundcloud_timeout", what + " timed out");
     }
     throw new SoundCloudError("soundcloud_unreachable", what + " failed: SoundCloud is unreachable");
+  } finally {
+    clearTimeout(timer);
   }
 }
 
 async function scFetchOk(url, init, what) {
-  const response = await scFetch(url, init, what);
-  if (!response.ok) {
+  // A single short retry handles transient SoundCloud/CDN 429 and 5xx replies
+  // without allowing the Mini App to wait indefinitely.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const response = await scFetch(url, init, what);
+    if (response.ok) return response;
+
+    if (attempt === 0 && RETRYABLE_UPSTREAM_STATUSES.has(response.status)) {
+      let delay = response.status === 429 ? 500 : 250;
+      const retryAfter = Number(response.headers.get("Retry-After"));
+      if (Number.isFinite(retryAfter) && retryAfter > 0) {
+        delay = Math.min(1200, Math.max(delay, retryAfter * 1000));
+      }
+      await discardBody(response);
+      await new Promise(resolve => setTimeout(resolve, delay));
+      continue;
+    }
+
     await discardBody(response);
     throw new SoundCloudError("soundcloud_http_error",
       what + " returned HTTP " + response.status, response.status);
   }
-  return response;
+  throw new SoundCloudError("soundcloud_http_error", what + " failed after retry");
 }
 
 async function readJson(response, what) {
@@ -653,14 +678,27 @@ async function resolveProgressiveStreamUncached(trackId, clientId) {
     }
     audioURL = cdnURL.toString();
   } else {
-    // Not JSON: the transcoding URL itself serves the audio.
+    // Some SoundCloud responses redirect directly to the CDN instead of
+    // returning { url }. Keep that final URL so the browser's Range request
+    // does not repeat the transcoding lookup on every play.
+    if (resolveResponse.url) {
+      try {
+        const finalURL = new URL(resolveResponse.url);
+        if (!isAllowedSoundCloudHost(finalURL.hostname)) {
+          throw new SoundCloudError("soundcloud_invalid_response", "Unexpected redirected audio host");
+        }
+        audioURL = finalURL.toString();
+      } catch (error) {
+        if (error instanceof SoundCloudError) throw error;
+      }
+    }
     await discardBody(resolveResponse);
   }
 
   return { url: audioURL, mimeType: progressive.format.mime_type || "audio/mpeg" };
 }
 
-const AUDIO_RETRY_STATUSES = new Set([401, 403, 404, 410]);
+const AUDIO_RETRY_STATUSES = new Set([401, 403, 404, 410, 429, 500, 502, 503, 504]);
 
 // The audio request itself is not status-checked here: buildAudioResponse
 // decides what to do with 200, 206, 416 and errors.
