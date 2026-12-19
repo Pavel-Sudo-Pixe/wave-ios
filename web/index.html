@@ -2224,7 +2224,13 @@
                 if (data.status >= 200 && data.status < 300) {
                     try { return JSON.parse(data.body); } catch { return data.body; }
                 }
-                throw new Error('HTTP ' + data.status);
+                let message = '';
+                try {
+                    const payload = JSON.parse(data.body || '{}');
+                    const detail = payload && (payload.message || payload.error_description || payload.error);
+                    message = typeof detail === 'string' ? detail : (detail ? JSON.stringify(detail) : '');
+                } catch (e) {}
+                throw new Error(message || 'HTTP ' + data.status);
             });
         }
 
