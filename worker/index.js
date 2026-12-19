@@ -117,6 +117,43 @@ async function proxySoundCloud(request) {
   }
 }
 
+async function handleStreamStatus(request, trackId) {
+  const incoming = new URL(request.url);
+  const clientId = incoming.searchParams.get("client_id");
+  if (!clientId) return jsonResponse({ error: "Missing SoundCloud client_id" }, 400);
+  try {
+    const metaURL = new URL("/tracks/" + trackId, SOUNDCLOUD_API);
+    metaURL.searchParams.set("client_id", clientId);
+    const meta = await fetch(metaURL.toString(), {
+      headers: { "Accept": "application/json", "Origin": "https://soundcloud.com",
+        "Referer": "https://soundcloud.com/", "User-Agent": USER_AGENT }
+    });
+    if (!meta.ok) return jsonResponse({ stage: "track_metadata", status: meta.status,
+      error: "SoundCloud не отдаёт метаданные трека" });
+    const track = await meta.json();
+    const all = track.media && Array.isArray(track.media.transcodings) ? track.media.transcodings : [];
+    const progressive = all.find(x => x && x.format && x.format.protocol === "progressive" && x.url);
+    if (!progressive) return jsonResponse({ stage: "transcoding", streamable: track.streamable,
+      access: track.access, formats: all.map(x => x && x.format ? x.format.protocol + "/" + x.format.mime_type : "unknown"),
+      error: "SoundCloud не предоставил progressive-аудиопоток" });
+    const target = new URL(progressive.url);
+    target.searchParams.set("client_id", clientId);
+    if (track.track_authorization) target.searchParams.set("track_authorization", track.track_authorization);
+    const probe = await fetch(target.toString(), { headers: {
+      "Accept": "audio/*,*/*;q=0.9", "Range": "bytes=0-0", "Origin": "https://soundcloud.com",
+      "Referer": "https://soundcloud.com/", "User-Agent": USER_AGENT
+    }, redirect: "follow" });
+    const result = { stage: "audio_stream", status: probe.status,
+      content_type: probe.headers.get("Content-Type") || "unknown",
+      streamable: track.streamable, access: track.access,
+      error: probe.ok ? null : "SoundCloud отклонил запрос аудиопотока" };
+    try { await probe.body?.cancel(); } catch (_) {}
+    return jsonResponse(result);
+  } catch (error) {
+    return jsonResponse({ stage: "worker", error: error && error.message ? error.message : "Unknown error" }, 502);
+  }
+}
+
 async function handleTrackStream(request, trackId) {
   if (request.method !== "GET" && request.method !== "HEAD") {
     return jsonResponse({ error: "Method not allowed" }, 405, { Allow: "GET, HEAD" });
@@ -274,6 +311,12 @@ export default {
         return jsonResponse({ error: "Method not allowed" }, 405, { Allow: "GET, HEAD" });
       }
       return handleClientId();
+    }
+
+    const statusMatch = url.pathname.match(/^\/api\/stream-status\/(\d+)$/);
+    if (statusMatch) {
+      if (request.method !== "GET") return jsonResponse({ error: "Method not allowed" }, 405);
+      return handleStreamStatus(request, statusMatch[1]);
     }
 
     const streamMatch = url.pathname.match(/^\/api\/stream\/(\d+)$/);
