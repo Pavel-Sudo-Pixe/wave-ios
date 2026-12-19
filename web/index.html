@@ -2765,14 +2765,21 @@
                 document.body.classList.remove('playing');
                 setVizCapture(false);
                 syncMedia();
-                if (AUDIO_EL.dataset.streamMode !== 'hls') {
-                    const track = QUEUE[IDX];
-                    if (track) {
-                        startHlsFallback(track, token, code);
-                        return;
-                    }
+                if (AUDIO_EL.dataset.streamMode === 'hls') {
+                    // Do not leave a failed native-HLS source selected: the next
+                    // explicit Play tap must be able to retry with progressive audio.
+                    clearHlsPlayback();
+                    AUDIO_EL.dataset.streamMode = 'progressive';
+                    WANT_PLAY = false;
+                    toast('HLS-поток не запустился. Нажми Play, чтобы попробовать другой формат.', true);
+                    return;
                 }
-                showStreamFailure(QUEUE[IDX], code);
+                const track = QUEUE[IDX];
+                if (track) {
+                    startHlsFallback(track, token, code);
+                    return;
+                }
+                showStreamFailure(track, code);
             });
         }
 
@@ -2780,6 +2787,14 @@
             const url = new URL('/api/stream-hls/' + encodeURIComponent(track.id), window.location.href);
             url.searchParams.set('client_id', CFG.client_id);
             return url.toString();
+        }
+
+        function isIOSNativeHlsHost() {
+            const telegramPlatform = window.SCWaveTelegram && window.SCWaveTelegram.platform;
+            const ua = navigator.userAgent || '';
+            const isIOS = telegramPlatform === 'ios' || /iPad|iPhone|iPod/i.test(ua);
+            return isIOS && !!AUDIO_EL &&
+                !!AUDIO_EL.canPlayType('application/vnd.apple.mpegurl');
         }
 
         function clearHlsPlayback() {
@@ -2919,6 +2934,32 @@
             AUDIO_EL.load();
             AUDIO_EL.dataset.streamMode = 'progressive';
             WANT_PLAY = true;
+
+            // iOS WebKit (including Telegram's Mini App WebView) has native HLS
+            // support. Start that source directly from the user's tap instead of
+            // waiting for a progressive request to fail and losing activation.
+            if (isIOSNativeHlsHost()) {
+                const source = hlsURLForTrack(t);
+                AUDIO_EL.dataset.loadToken = String(token);
+                AUDIO_EL.dataset.streamMode = 'hls';
+                HLS_TRACK_ID = String(t.id);
+                AUDIO_EL.src = source;
+                const result = AUDIO_EL.play();
+                if (result && result.catch) result.catch(error => {
+                    if (token !== LOAD_TOKEN || (error && error.name === 'AbortError')) return;
+                    WANT_PLAY = false;
+                    $('#bPlay').innerHTML = ic('play');
+                    if (error && error.name === 'NotAllowedError') {
+                        toast('Telegram заблокировал запуск. Нажми Play ещё раз.', true);
+                    } else {
+                        clearHlsPlayback();
+                        AUDIO_EL.dataset.streamMode = 'progressive';
+                        console.warn('[SCWave] native HLS playback failed:', error);
+                        showStreamFailure(t, AUDIO_EL.error ? AUDIO_EL.error.code : 0);
+                    }
+                });
+                return;
+            }
 
             try {
                 const source = streamURLForTrack(t);
