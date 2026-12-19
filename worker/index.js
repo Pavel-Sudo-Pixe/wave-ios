@@ -166,6 +166,63 @@ function addTrackAuth(url, clientId, track) {
   if (track && typeof track.track_authorization === "string" && track.track_authorization) target.searchParams.set("track_authorization", track.track_authorization);
   return target;
 }
+function audioResponseHeaders(upstream, mimeType) {
+  const headers = new Headers();
+  const contentType = upstream.headers.get("Content-Type") || mimeType || "audio/mpeg";
+  headers.set("Content-Type", contentType.toLowerCase().startsWith("audio/") ? contentType : (mimeType || "audio/mpeg"));
+  for (const name of ["Content-Length", "Content-Range", "ETag", "Last-Modified"]) {
+    const value = upstream.headers.get(name);
+    if (value) headers.set(name, value);
+  }
+  // Audio elements in Telegram WebView use byte ranges for initial loading and seeking.
+  headers.set("Accept-Ranges", "bytes");
+  headers.set("Cache-Control", "no-store");
+  headers.set("Content-Disposition", "inline");
+  headers.set("X-Content-Type-Options", "nosniff");
+  return headers;
+}
+function parseByteRange(value, total) {
+  const match = /^bytes=(\d*)-(\d*)$/.exec(value || "");
+  if (!match || total <= 0 || (!match[1] && !match[2])) return null;
+  let start = match[1] ? Number(match[1]) : Math.max(0, total - Number(match[2]));
+  let end = match[2] && match[1] ? Number(match[2]) : total - 1;
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start >= total || start > end) return null;
+  end = Math.min(end, total - 1);
+  return { start, end, length: end - start + 1 };
+}
+function sliceStream(body, start, length) {
+  const reader = body.getReader();
+  let skipped = 0;
+  let sent = 0;
+  return new ReadableStream({
+    async pull(controller) {
+      while (sent < length) {
+        const { done, value } = await reader.read();
+        if (done) {
+          controller.close();
+          return;
+        }
+        const chunk = value instanceof Uint8Array ? value : new Uint8Array(value);
+        const from = Math.max(0, start - skipped);
+        const available = chunk.length - from;
+        skipped += chunk.length;
+        if (available <= 0) continue;
+        const count = Math.min(available, length - sent);
+        controller.enqueue(chunk.subarray(from, from + count));
+        sent += count;
+        if (sent >= length) {
+          await reader.cancel();
+          controller.close();
+          return;
+        }
+      }
+      controller.close();
+    },
+    cancel() {
+      return reader.cancel();
+    }
+  });
+}
 function hlsResourceProxyUrl(value, requestUrl) {
   const proxy = new URL("/api/hls-resource", new URL(requestUrl).origin);
   proxy.searchParams.set("url", value);
@@ -389,30 +446,64 @@ async function handleTrackStream(request, trackId) {
     if (!audioResponse.ok) {
       return jsonResponse({
         error: "SoundCloud audio stream request failed",
-        upstream_status: audioResponse.status
+        upstream_status: audioResponse.status,
+        upstream_content_type: audioResponse.headers.get("Content-Type") || "unknown"
       }, 502);
     }
 
-    const responseHeaders = new Headers();
-    for (const name of [
-      "Accept-Ranges", "Content-Length", "Content-Range", "ETag", "Last-Modified"
-    ]) {
-      const value = audioResponse.headers.get(name);
-      if (value) responseHeaders.set(name, value);
+    const finalContentType = (audioResponse.headers.get("Content-Type") || "").toLowerCase();
+    if (finalContentType.includes("text/html") || finalContentType.includes("application/json")) {
+      return jsonResponse({
+        error: "SoundCloud returned an error document instead of audio",
+        upstream_status: audioResponse.status,
+        upstream_content_type: finalContentType
+      }, 502);
     }
-    const upstreamType = audioResponse.headers.get("Content-Type") || "";
-    responseHeaders.set(
-      "Content-Type",
-      upstreamType.toLowerCase().startsWith("audio/")
-        ? upstreamType
-        : (progressive.format.mime_type || "audio/mpeg")
-    );
-    responseHeaders.set("Cache-Control", "no-store");
-    responseHeaders.set("Content-Disposition", "inline");
-    responseHeaders.set("X-Content-Type-Options", "nosniff");
 
-    return new Response(request.method === "HEAD" ? null : audioResponse.body, {
-      status: audioResponse.status,
+    const requestedRange = Boolean(range);
+    const contentRange = audioResponse.headers.get("Content-Range");
+    if (audioResponse.status === 206 && (!contentRange || !/^bytes \d+-\d+\/(?:\d+|\*)$/.test(contentRange))) {
+      return jsonResponse({
+        error: "SoundCloud returned an incomplete partial audio response",
+        upstream_status: audioResponse.status,
+        upstream_content_range: contentRange || null
+      }, 502);
+    }
+
+    let responseBody = request.method === "HEAD" ? null : audioResponse.body;
+    let responseStatus = audioResponse.status;
+    let responseRange = contentRange;
+    if (requestedRange && audioResponse.status === 200) {
+      const total = Number(audioResponse.headers.get("Content-Length"));
+      const byteRange = parseByteRange(range, total);
+      if (!byteRange || !audioResponse.body) {
+        return jsonResponse({
+          error: "SoundCloud ignored the requested audio range",
+          upstream_status: audioResponse.status,
+          upstream_content_length: audioResponse.headers.get("Content-Length") || null
+        }, 502);
+      }
+      responseStatus = 206;
+      responseRange = `bytes ${byteRange.start}-${byteRange.end}/${total}`;
+      responseBody = request.method === "HEAD" ? null : sliceStream(audioResponse.body, byteRange.start, byteRange.length);
+    }
+
+    const responseHeaders = audioResponseHeaders(
+      audioResponse,
+      progressive.format.mime_type || "audio/mpeg"
+    );
+    if (responseRange) responseHeaders.set("Content-Range", responseRange);
+    if (requestedRange && responseStatus === 206) {
+      const rangeTotal = responseRange && responseRange.match(/\/(\d+|\*)$/);
+      const rangeStart = responseRange && responseRange.match(/^bytes (\d+)-/);
+      const rangeEnd = responseRange && responseRange.match(/^bytes \d+-(\d+)/);
+      if (rangeStart && rangeEnd && rangeTotal && rangeTotal[1] !== "*") {
+        responseHeaders.set("Content-Length", String(Number(rangeEnd[1]) - Number(rangeStart[1]) + 1));
+      }
+    }
+
+    return new Response(responseBody, {
+      status: responseStatus,
       headers: responseHeaders
     });
   } catch (error) {
