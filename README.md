@@ -13,22 +13,23 @@ The Worker is configured by `wrangler.jsonc`:
 - SoundCloud API proxy: `/api/*`
 - SoundCloud public client ID endpoint: `/api/client-id`
 - Audio proxy (Range-aware, redirects followed inside the Worker): `/api/stream/:trackId`
-- KV binding `CLIENT_ID_CACHE`: caches the SoundCloud client_id for 3 hours
 
-### KV namespace for the client_id cache
+### Client ID cache
 
-The Worker stores the public SoundCloud client_id in Workers KV under the binding name `CLIENT_ID_CACHE`. The client_id is scraped from SoundCloud's public assets only when the cache is empty, or when SoundCloud answers 401 or 403 for the cached id.
+A KV namespace is optional and is not required for deployment. By default, the Worker caches the public SoundCloud `client_id` in memory for three hours per Worker isolate.
 
-`wrangler.jsonc` contains a placeholder `id`. Before the first deploy:
+The client_id is scraped from SoundCloud's public assets only when the cache is empty, or when SoundCloud answers 401 or 403 for the cached id.
+
+To enable a persistent KV cache later:
 
 1. Run `npx wrangler kv namespace create CLIENT_ID_CACHE`.
-2. Replace `REPLACE_WITH_KV_NAMESPACE_ID` in `wrangler.jsonc` with the returned `id`.
+2. Add the returned namespace ID to `wrangler.jsonc` under `kv_namespaces`, using the binding name `CLIENT_ID_CACHE`.
 
-Without the binding the Worker still runs, but it keeps the client_id only in memory for each instance.
+Do not use a placeholder value as a KV namespace ID.
 
 ### Error responses
 
-Any failure while talking to SoundCloud (network error, non-2xx status, or an unusable reply) returns HTTP 503 with `Content-Type: application/json` and the body `{"error": "<code>", "message": "<text>"}`. The Worker does not return 502 for these cases.
+Any failure while talking to SoundCloud (network error, non-2xx status, or an unusable reply) returns HTTP 503 with `Content-Type: application/json` and the body `{"error": "<code>", "message": "<text>" }`. The Worker does not return 502 for these cases.
 
 ### Cloudflare Builds settings
 
