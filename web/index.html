@@ -2895,7 +2895,6 @@
             if (!AUDIO_EL) bindAudioEvents();
 
             const t = QUEUE[IDX];
-            const token = ++LOAD_TOKEN;
             STARTED = false;
             updateNow();
             showPlayer();
@@ -2913,6 +2912,7 @@
                 return;
             }
 
+            const token = ++LOAD_TOKEN;
             clearHlsPlayback();
             WANT_PLAY = false;
             AUDIO_EL.pause();
