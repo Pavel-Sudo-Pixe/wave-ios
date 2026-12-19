@@ -187,10 +187,15 @@
   };
 
   if ("serviceWorker" in navigator && /^https?:$/.test(window.location.protocol)) {
-    window.addEventListener("load", () => {
+    const registerShellCache = () => {
       navigator.serviceWorker.register("./sw.js", { scope: "./" })
         .catch(error => console.warn("[SCWave] Service worker registration failed", error));
-    }, { once: true });
+    };
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", registerShellCache, { once: true });
+    } else {
+      registerShellCache();
+    }
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", initTelegram, { once: true });
