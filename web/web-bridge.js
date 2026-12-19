@@ -1,4 +1,4 @@
-/* SCWave browser bridge. Cloudflare Pages Functions provide /api/* and /api/client-id. */
+/* SCWave browser bridge. The Cloudflare Worker provides /api/* and /api/client-id. */
 (() => {
   "use strict";
   const API_PREFIX = "./api";
@@ -158,7 +158,7 @@
     getToken: (id) => deliver(id, 200, { token: "" }),
     startLogin: () => {
       try { localStorage.removeItem("loginPending"); } catch (_) {}
-      notify("Вход через cookie авторизацию приложения пока недоступен в браузере. Публичную музыку можно искать без входа; профиль можно подключить ссылкой в настройках.");
+      notify("Вход в личный аккаунт SoundCloud пока не подключён в веб-версии. Публичную музыку можно искать без входа; публичный профиль можно подключить ссылкой в настройках.");
     },
     clearCookies: () => {},
     updateMedia: (title, artist, artworkURL, durationMilliseconds, liked, playing) =>
