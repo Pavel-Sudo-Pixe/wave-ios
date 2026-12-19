@@ -1,0 +1,14 @@
+{
+  "id": "./",
+  "name": "SCWave — Моя волна",
+  "short_name": "SCWave",
+  "description": "Музыкальный плеер SoundCloud",
+  "lang": "ru",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0b0620",
+  "theme_color": "#0b0620",
+  "icons": [{ "src": "./icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}

@@ -1,0 +1,4129 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+    <meta name="theme-color" id="tc" content="#0b0620">
+    <title>Моя волна</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            -webkit-tap-highlight-color: transparent
+        }
+
+        [hidden] {
+            display: none !important
+        }
+
+        html {
+            font-size: 16px;
+            background: var(--bg1,#0b0620);
+            color-scheme: dark;
+            height: 100%
+        }
+
+        [data-theme=light] {
+            color-scheme: light
+        }
+
+        ::-webkit-scrollbar {
+            display: none
+        }
+
+        button {
+            line-height: 1.25;
+            font: inherit
+        }
+
+        :root, [data-theme=neon] {
+            --bg1: #0b0620;
+            --bg2: #220b46;
+            --a1: #b44cff;
+            --a2: #ff3d9a;
+            --ona: #fff;
+            --tx: #fff;
+            --mut: rgba(255,255,255,.66);
+            --shc: 8,4,20;
+            --g1: rgba(255,255,255,.20);
+            --g2: rgba(255,255,255,.05);
+            --gbd: rgba(255,255,255,.30);
+            --btn: rgba(255,255,255,.12);
+            --btn-h: rgba(255,255,255,.2);
+            --line: rgba(255,255,255,.12);
+            --fill: rgba(255,255,255,.07);
+            --seg: rgba(255,255,255,.16);
+            --sheet: rgba(26,24,38,.95);
+            --gb: 10px;
+            --sat: 1.6;
+            --dim: .35;
+            --spec: .85;
+            --pan: .25
+        }
+
+        :root {
+            --st: env(safe-area-inset-top,0px);
+            --sb: env(safe-area-inset-bottom,0px);
+            --sl: env(safe-area-inset-left,0px);
+            --sr: env(safe-area-inset-right,0px)
+        }
+
+        [data-theme=yandex] {
+            --bg1: #0c0c0c;
+            --bg2: #1d1b12;
+            --a1: #ffdb4d;
+            --a2: #ff6a2b;
+            --ona: #17130a;
+            --shc: 0,0,0
+        }
+
+        [data-theme=vk] {
+            --bg1: #08142b;
+            --bg2: #10305c;
+            --a1: #4a90ff;
+            --a2: #2fd0ff;
+            --shc: 4,12,30
+        }
+
+        [data-theme=aurora] {
+            --bg1: #03130e;
+            --bg2: #08303a;
+            --a1: #3dffb0;
+            --a2: #4d8dff;
+            --ona: #04201a;
+            --tx: #eafff6;
+            --mut: rgba(234,255,246,.66);
+            --shc: 2,14,12
+        }
+
+        [data-theme=sunset] {
+            --bg1: #1c0a12;
+            --bg2: #4a1424;
+            --a1: #ff8a3d;
+            --a2: #ff3d6e;
+            --ona: #2a0f04;
+            --tx: #fff3ee;
+            --mut: rgba(255,243,238,.66);
+            --shc: 24,6,12
+        }
+
+        [data-theme=ocean] {
+            --bg1: #02141f;
+            --bg2: #06394d;
+            --a1: #22d3ee;
+            --a2: #3b82f6;
+            --ona: #02222b;
+            --shc: 2,16,24
+        }
+
+        [data-theme=rose] {
+            --bg1: #220a18;
+            --bg2: #4a1636;
+            --a1: #ff7eb6;
+            --a2: #ffb86b;
+            --ona: #2a0a1a;
+            --shc: 30,8,22
+        }
+
+        [data-theme=forest] {
+            --bg1: #07140a;
+            --bg2: #123420;
+            --a1: #7cff6b;
+            --a2: #2dd4a7;
+            --ona: #06210f;
+            --shc: 4,16,8
+        }
+
+        [data-theme=cyber] {
+            --bg1: #05050a;
+            --bg2: #0b1020;
+            --a1: #00e68a;
+            --a2: #ff2bd6;
+            --ona: #04140c;
+            --shc: 2,2,8
+        }
+
+        [data-theme=midnight] {
+            --bg1: #070b1c;
+            --bg2: #141c4a;
+            --a1: #f5b83d;
+            --a2: #6c7bff;
+            --ona: #1c1402;
+            --shc: 4,6,20
+        }
+
+        [data-theme=mono] {
+            --bg1: #101012;
+            --bg2: #2a2a30;
+            --a1: #8d95aa;
+            --a2: #cfd3de;
+            --shc: 6,6,8
+        }
+
+        [data-theme=light] {
+            --bg1: #f6f6fb;
+            --bg2: #dfe2f4;
+            --a1: #6a5cff;
+            --a2: #ff5c9a;
+            --ona: #fff;
+            --tx: #17172b;
+            --mut: rgba(23,23,43,.62);
+            --shc: 255,255,255;
+            --g1: rgba(255,255,255,.66);
+            --g2: rgba(255,255,255,.30);
+            --gbd: rgba(255,255,255,.9);
+            --btn: rgba(23,23,43,.07);
+            --btn-h: rgba(23,23,43,.13);
+            --line: rgba(23,23,43,.1);
+            --fill: rgba(23,23,43,.05);
+            --seg: #fff;
+            --sheet: rgba(250,250,254,.96)
+        }
+
+        body {
+            font-family: "Roboto","Segoe UI",system-ui,sans-serif;
+            color: var(--tx);
+            height: 100vh;
+            height: 100dvh;
+            overflow: hidden;
+            isolation: isolate;
+            background: linear-gradient(135deg,var(--bg1),var(--bg2),var(--bg1));
+            background-size: 300% 300%;
+            animation: flow 22s ease infinite;
+            -webkit-user-select: none;
+            user-select: none;
+            overscroll-behavior: none;
+        }
+
+            body[data-bg=solid] {
+                background: var(--bg1);
+                animation: none
+            }
+
+        @keyframes flow {
+            0%,100% {
+                background-position: 0 50%
+            }
+
+            50% {
+                background-position: 100% 50%
+            }
+        }
+
+        #bg {
+            position: fixed;
+            inset: -10%;
+            background-size: cover;
+            background-position: center;
+            filter: blur(var(--bgb,60px)) saturate(1.5);
+            opacity: 0;
+            z-index: -4;
+            transition: opacity .5s
+        }
+
+        body[data-bg=cover] #bg, body[data-bg=custom] #bg {
+            opacity: .85
+        }
+
+        #mesh {
+            position: fixed;
+            inset: 0;
+            z-index: -4;
+            opacity: 0;
+            transition: opacity .5s;
+            pointer-events: none;
+            overflow: hidden
+        }
+
+            #mesh i {
+                position: absolute;
+                width: 60vmax;
+                height: 60vmax;
+                border-radius: 50%;
+                filter: blur(60px);
+                opacity: .5;
+                will-change: transform;
+                transform: translate3d(0,0,0)
+            }
+
+                #mesh i:nth-child(1) {
+                    background: var(--a1);
+                    left: -20vmax;
+                    top: -22vmax;
+                    animation: drift1 24s ease-in-out infinite alternate
+                }
+
+                #mesh i:nth-child(2) {
+                    background: var(--a2);
+                    right: -20vmax;
+                    bottom: -24vmax;
+                    animation: drift2 30s ease-in-out infinite alternate
+                }
+
+                #mesh i:nth-child(3) {
+                    background: var(--a1);
+                    left: 30vw;
+                    top: 30vh;
+                    width: 36vmax;
+                    height: 36vmax;
+                    opacity: .28;
+                    animation: drift3 36s ease-in-out infinite alternate
+                }
+
+        @keyframes drift1 {
+            to {
+                transform: translate3d(10vmax,7vmax,0) scale(1.15)
+            }
+        }
+
+        @keyframes drift2 {
+            to {
+                transform: translate3d(-12vmax,-8vmax,0) scale(1.10)
+            }
+        }
+
+        @keyframes drift3 {
+            to {
+                transform: translate3d(5vmax,-6vmax,0) scale(1.20)
+            }
+        }
+
+        body[data-bg=mesh] #mesh {
+            opacity: 1
+        }
+
+        #stars {
+            position: fixed;
+            inset: 0;
+            z-index: -4;
+            opacity: 0;
+            transition: opacity .5s;
+            pointer-events: none
+        }
+
+            #stars i {
+                position: absolute;
+                border-radius: 50%;
+                background: var(--tx);
+                animation: tw 3.5s ease-in-out infinite
+            }
+
+        @keyframes tw {
+            50% {
+                opacity: .12
+            }
+        }
+
+        body[data-bg=stars] #stars {
+            opacity: .8
+        }
+
+        #shade {
+            position: fixed;
+            inset: 0;
+            background: rgba(var(--shc),var(--dim));
+            z-index: -2;
+            pointer-events: none
+        }
+
+        #viz {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: -1;
+            pointer-events: none
+        }
+
+        .glass {
+            position: relative;
+            background: radial-gradient(120% 70% at 14% 0%,rgba(255,255,255,.2),transparent 60%), linear-gradient(135deg,var(--g1),var(--g2) 55%,var(--g1));
+            -webkit-backdrop-filter: blur(var(--gb)) saturate(var(--sat)) brightness(1.06);
+            backdrop-filter: blur(var(--gb)) saturate(var(--sat)) brightness(1.06);
+            border: 1px solid rgba(255,255,255,.14);
+            box-shadow: inset 0 0 0 .5px rgba(255,255,255,.16), inset 0 1.5px 3px -1px rgba(255,255,255,.5), inset 0 -2px 7px -3px rgba(255,255,255,.2), 0 12px 32px -14px rgba(0,0,0,.55);
+        }
+
+            .glass::before {
+                content: "";
+                position: absolute;
+                inset: 0;
+                border-radius: inherit;
+                padding: 1.4px;
+                pointer-events: none;
+                opacity: var(--spec);
+                background: conic-gradient(from 200deg at 50% 50%, rgba(255,255,255,.95),rgba(255,255,255,.14) 16%,rgba(255,255,255,0) 34%, rgba(255,255,255,.08) 52%,rgba(255,255,255,.8) 70%, rgba(255,255,255,.12) 86%,rgba(255,255,255,.95));
+                -webkit-mask: linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);
+                -webkit-mask-composite: xor;
+                mask-composite: exclude
+            }
+
+        body[data-glass=off] .glass {
+            -webkit-backdrop-filter: none;
+            backdrop-filter: none;
+            background: rgba(var(--shc),.85)
+        }
+
+        #app {
+            position: fixed;
+            inset: 0;
+            display: flex;
+            flex-direction: column;
+            gap: .4rem;
+            z-index: 1;
+            padding: calc(var(--st) + .4rem) calc(var(--sr) + .8rem) calc(var(--sb) + .8rem) calc(var(--sl) + .8rem);
+        }
+
+        header {
+            display: flex;
+            justify-content: flex-end;
+            align-items: center;
+            flex: none;
+            padding-top: .3rem
+        }
+
+        .tools {
+            display: flex;
+            gap: .1rem;
+            padding: .2rem;
+            border-radius: 999px
+        }
+
+            .tools .ghost {
+                height: 2.3rem;
+                width: 2.3rem;
+                border-radius: 50%;
+                border: 0;
+                background: none;
+                color: var(--tx);
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                cursor: pointer;
+                transition: background .15s;
+                padding: 0;
+            }
+
+                .tools .ghost:active {
+                    background: var(--btn-h)
+                }
+
+                .tools .ghost svg {
+                    width: 1.2rem;
+                    height: 1.2rem;
+                    fill: currentColor;
+                    display: block;
+                    flex: none;
+                    pointer-events: none
+                }
+
+        #hero {
+            flex: 1;
+            display: grid;
+            place-items: center;
+            align-content: center;
+            gap: clamp(.7rem,2.4vh,1.4rem);
+            text-align: center;
+            min-height: 0;
+            min-width: 0;
+            padding: .5rem .5rem 3rem;
+        }
+
+        #heroGreet {
+            font-size: .9rem;
+            color: var(--mut);
+            min-height: 1.2rem
+        }
+
+            #heroGreet:empty {
+                display: none
+            }
+
+        .orbwrap {
+            display: grid;
+            place-items: center;
+            padding: clamp(.2rem,1.5vh,1rem)
+        }
+
+        #orb {
+            --orb: clamp(8rem,min(14rem,34vh,60vw),14rem);
+            position: relative;
+            width: var(--orb);
+            height: var(--orb);
+            padding: 0;
+            border: 0;
+            border-radius: 50%;
+            background: none;
+            color: #fff;
+            display: grid;
+            place-items: center;
+            cursor: pointer;
+            box-shadow: 0 1.6rem 3rem -1.4rem rgba(0,0,0,.65);
+            transition: transform .25s ease;
+        }
+
+            #orb:active {
+                transform: scale(.97)
+            }
+
+            #orb .o-in {
+                position: absolute;
+                inset: 0;
+                border-radius: 50%;
+                overflow: hidden;
+                isolation: isolate;
+                background: var(--a1);
+                display: grid;
+                place-items: center;
+            }
+
+                #orb .o-in::after {
+                    content: "";
+                    position: absolute;
+                    inset: 0;
+                    border-radius: 50%;
+                    z-index: 3;
+                    pointer-events: none;
+                    box-shadow: inset 0 0 0 1px rgba(255,255,255,.22),inset 0 -1.6rem 2.4rem -1.6rem rgba(0,0,0,.28);
+                }
+
+        .o-b {
+            position: absolute;
+            width: 78%;
+            height: 78%;
+            border-radius: 50%;
+            filter: blur(1.5rem);
+            opacity: .9
+        }
+
+        .o-b1 {
+            left: -14%;
+            top: -12%;
+            background: var(--a2);
+            animation: bl1 16s ease-in-out infinite alternate
+        }
+
+        .o-b2 {
+            right: -18%;
+            bottom: -16%;
+            background: var(--a2);
+            animation: bl2 20s ease-in-out infinite alternate
+        }
+
+        .o-b3 {
+            width: 50%;
+            height: 50%;
+            left: 30%;
+            top: 28%;
+            background: var(--a1);
+            opacity: .7;
+            animation: bl3 12s ease-in-out infinite alternate
+        }
+
+        @keyframes bl1 {
+            to {
+                transform: translate(34%,26%) scale(1.12)
+            }
+        }
+
+        @keyframes bl2 {
+            to {
+                transform: translate(-36%,-22%) scale(.9)
+            }
+        }
+
+        @keyframes bl3 {
+            to {
+                transform: translate(-20%,28%) scale(1.25)
+            }
+        }
+
+        .o-lbl {
+            position: relative;
+            z-index: 4;
+            display: grid;
+            justify-items: center;
+            gap: .55rem;
+            pointer-events: none;
+            padding: 0 .6rem
+        }
+
+        .o-play {
+            display: grid;
+            place-items: center;
+            width: 3rem;
+            height: 3rem;
+            border-radius: 50%;
+            background: rgba(255,255,255,.22)
+        }
+
+            .o-play svg {
+                width: 1.5rem;
+                height: 1.5rem;
+                fill: currentColor;
+                margin-left: .12rem
+            }
+
+        .o-t {
+            font-size: 1rem;
+            font-weight: 600;
+            line-height: 1.2
+        }
+
+        #orb.busy .o-b {
+            animation-duration: 3s
+        }
+
+        #heroHead {
+            display: grid;
+            gap: .4rem;
+            justify-items: center
+        }
+
+        #heroTitle {
+            font-size: clamp(1.8rem,6vw,2.6rem);
+            line-height: 1.1;
+            font-weight: 700;
+            letter-spacing: -.01em;
+            color: var(--tx)
+        }
+
+        #heroSub {
+            color: var(--mut);
+            font-size: clamp(.88rem,1.8vw,1rem);
+            max-width: 22rem;
+            line-height: 1.45
+        }
+
+        #heroChips {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: .45rem
+        }
+
+        .hc {
+            padding: .3rem .8rem;
+            border-radius: 999px;
+            font-size: .78rem;
+            color: var(--mut);
+            background: var(--btn)
+        }
+
+        #heroNote {
+            color: var(--mut);
+            text-align: center;
+            max-width: 24rem;
+            font-size: .85rem;
+            min-height: 1rem
+        }
+
+            #heroNote:empty {
+                display: none
+            }
+
+        @media(max-height:700px) {
+            #orb {
+                --orb: clamp(7rem,min(12rem,31vh,54vw),12rem)
+            }
+        }
+
+        @media(max-height:600px) {
+            #heroSub, #heroChips {
+                display: none
+            }
+        }
+
+        @media(max-height:460px) {
+            #heroHead, #heroGreet {
+                display: none
+            }
+        }
+
+        #player {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            gap: .6rem;
+            min-height: 0;
+            min-width: 0
+        }
+
+        #stage {
+            flex: 1;
+            min-height: 0;
+            display: grid;
+            place-items: center
+        }
+
+        #coverMove {
+            position: relative;
+            display: grid;
+            place-items: center;
+            animation: coverDrift 4.8s cubic-bezier(.45,.05,.55,.95) infinite;
+            animation-play-state: paused;
+            will-change: transform;
+            transform-origin: center center;
+        }
+
+        #coverMove::before {
+            content: "";
+            position: absolute;
+            inset: -7%;
+            border-radius: 2rem;
+            background:
+                radial-gradient(circle at 28% 28%, rgba(255,255,255,.30), transparent 58%),
+                radial-gradient(circle at 72% 72%, var(--a2), transparent 68%),
+                radial-gradient(circle at 50% 50%, var(--a1), transparent 76%);
+            filter: blur(24px);
+            opacity: .42;
+            z-index: 0;
+            pointer-events: none;
+            animation: coverGlow 4.8s cubic-bezier(.45,.05,.55,.95) infinite;
+            animation-play-state: paused;
+            will-change: transform, opacity;
+        }
+
+        body.playing #coverMove,
+        body.playing #coverMove::before {
+            animation-play-state: running;
+        }
+
+        @keyframes coverDrift {
+            0%, 100% {
+                transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+            }
+            18% {
+                transform: translate3d(14px, -16px, 0) rotate(2.2deg) scale(1.03);
+            }
+            36% {
+                transform: translate3d(-11px, -12px, 0) rotate(-1.8deg) scale(0.985);
+            }
+            54% {
+                transform: translate3d(-16px, 14px, 0) rotate(-2.5deg) scale(1.02);
+            }
+            72% {
+                transform: translate3d(12px, 13px, 0) rotate(2deg) scale(1.015);
+            }
+            88% {
+                transform: translate3d(-6px, 7px, 0) rotate(-0.9deg) scale(0.99);
+            }
+        }
+
+        @keyframes coverGlow {
+            0%, 100% {
+                transform: translate3d(0, 0, 0) scale(1);
+                opacity: .42;
+            }
+            25% {
+                transform: translate3d(-13px, 15px, 0) scale(1.09);
+                opacity: .62;
+            }
+            50% {
+                transform: translate3d(14px, 10px, 0) scale(0.96);
+                opacity: .46;
+            }
+            75% {
+                transform: translate3d(-9px, -13px, 0) scale(1.07);
+                opacity: .58;
+            }
+        }
+
+        #cover {
+            position: relative;
+            z-index: 1;
+            width: min(66vw,40vh,21rem);
+            aspect-ratio: 1;
+            border-radius: 1.4rem;
+            background: linear-gradient(135deg,var(--a1),var(--a2)) center/cover;
+            border: 1px solid rgba(255,255,255,.14);
+            box-shadow: 0 1.6rem 3rem -1.2rem rgba(0,0,0,.75);
+            transform: scale(.95);
+            transition: transform .8s cubic-bezier(.2,.8,.2,1);
+        }
+
+        body.playing #cover {
+            transform: scale(1)
+        }
+
+        @media(max-height:700px) {
+            #cover {
+                width: min(62vw,36vh,18rem)
+            }
+        }
+
+        #dock {
+            position: relative;
+            flex: none;
+            width: 100%;
+            display: grid;
+            gap: .75rem;
+            padding: 1.5rem 1.1rem .9rem;
+            border-radius: 1.7rem;
+            touch-action: pan-x;
+        }
+
+        .lyrics-handle {
+            position: absolute;
+            top: .18rem;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 3rem;
+            height: 1.3rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: rgba(255,255,255,.78);
+            z-index: 4;
+            cursor: pointer;
+            touch-action: none;
+            user-select: none;
+            transition: color .2s, transform .2s, opacity .2s;
+        }
+
+        [data-theme=light] .lyrics-handle {
+            color: rgba(23,23,43,.65);
+        }
+
+        .lyrics-handle svg {
+            width: 1.25rem;
+            height: 1.25rem;
+            display: block;
+            filter: drop-shadow(0 1px 3px rgba(0,0,0,.35));
+            animation: handleFloat 2.6s ease-in-out infinite;
+            will-change: transform, opacity;
+            pointer-events: none;
+        }
+
+        .lyrics-handle:active {
+            transform: translateX(-50%) scale(.9);
+            color: var(--tx);
+        }
+
+        @keyframes handleFloat {
+            0%,100% {
+                transform: translateY(0);
+                opacity: .72;
+            }
+            50% {
+                transform: translateY(-2px);
+                opacity: 1;
+            }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            .lyrics-handle svg {
+                animation: none;
+            }
+        }
+
+        .d-top {
+            display: flex;
+            align-items: center;
+            gap: .7rem;
+            position: relative;
+        }
+
+        .d-info {
+            flex: 1;
+            min-width: 0;
+            display: grid;
+            gap: .15rem
+        }
+
+        #title {
+            font-size: clamp(1.05rem,4.4vw,1.3rem);
+            line-height: 1.2;
+            font-weight: 700;
+            overflow: hidden;
+            display: -webkit-box;
+            -webkit-line-clamp: 2;
+            -webkit-box-orient: vertical;
+        }
+
+        #artist {
+            font-size: .92rem;
+            color: var(--mut);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis
+        }
+
+        .row {
+            display: flex;
+            align-items: center;
+            gap: .6rem
+        }
+
+        .time {
+            font-variant-numeric: tabular-nums;
+            color: var(--mut);
+            font-size: .75rem;
+            min-width: 2.3rem;
+            text-align: center
+        }
+
+        input[type=range] {
+            -webkit-appearance: none;
+            appearance: none;
+            height: 1.4rem;
+            background: none;
+            outline: 0;
+            cursor: pointer;
+            --p: 0%;
+            flex: 1;
+            min-width: 0;
+            border: 0;
+            padding: 0;
+            touch-action: pan-x;
+        }
+
+            input[type=range]::-webkit-slider-runnable-track {
+                height: .28rem;
+                border-radius: 99px;
+                background: linear-gradient(90deg,var(--tx) var(--p),var(--btn-h) var(--p));
+            }
+
+            input[type=range]::-webkit-slider-thumb {
+                -webkit-appearance: none;
+                width: .9rem;
+                height: .9rem;
+                border-radius: 50%;
+                margin-top: -.31rem;
+                background: var(--tx);
+                border: 0;
+                box-shadow: 0 1px 4px rgba(0,0,0,.4);
+            }
+
+        #controls {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 .1rem
+        }
+
+        .cb-spacer {
+            width: 2.8rem;
+            height: 2.8rem;
+            flex: none;
+            pointer-events: none;
+        }
+
+        .cb {
+            width: 2.8rem;
+            height: 2.8rem;
+            border-radius: 50%;
+            border: 0;
+            flex: none;
+            background: var(--btn);
+            color: var(--tx);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            padding: 0;
+            text-decoration: none;
+            transition: background .15s,transform .12s;
+        }
+
+            .cb:active {
+                transform: scale(.92);
+                background: var(--btn-h)
+            }
+
+            .cb svg {
+                width: 1.4rem;
+                height: 1.4rem;
+                fill: currentColor;
+                display: block;
+                flex: none;
+                pointer-events: none
+            }
+
+            .cb.flat {
+                background: none
+            }
+
+                .cb.flat:active {
+                    background: var(--btn-h)
+                }
+
+            .cb.sm {
+                width: 2.2rem;
+                height: 2.2rem
+            }
+
+                .cb.sm svg {
+                    width: 1.2rem;
+                    height: 1.2rem
+                }
+
+        #bPlay {
+            width: 4rem;
+            height: 4rem;
+            background: var(--tx);
+            color: var(--bg1)
+        }
+
+            #bPlay:active {
+                background: var(--tx);
+                transform: scale(.94)
+            }
+
+            #bPlay svg {
+                width: 1.9rem;
+                height: 1.9rem
+            }
+
+        #bPrev svg, #bNext svg {
+            width: 1.7rem;
+            height: 1.7rem
+        }
+
+        #bLike.liked {
+            color: #ff4d6d
+        }
+
+        #bLike.pop {
+            animation: pop .3s
+        }
+
+        @keyframes pop {
+            50% {
+                transform: scale(1.25)
+            }
+        }
+
+        .vol {
+            display: flex;
+            align-items: center;
+            gap: .4rem
+        }
+
+        @media(max-height:640px) {
+            .vol {
+                display: none
+            }
+        }
+
+        #queue {
+            position: fixed;
+            right: calc(var(--sr) + .6rem);
+            top: calc(var(--st) + 3.6rem);
+            bottom: calc(var(--sb) + .6rem);
+            width: min(19rem,calc(100vw - 1.2rem));
+            z-index: 5;
+            border-radius: 1.4rem;
+            padding: .8rem;
+            display: flex;
+            flex-direction: column;
+            background: var(--sheet);
+            -webkit-backdrop-filter: blur(20px);
+            backdrop-filter: blur(20px);
+            border: 1px solid var(--line);
+            box-shadow: 0 12px 32px -14px rgba(0,0,0,.6);
+            animation: qIn .22s ease-out;
+        }
+
+            #queue::before {
+                display: none
+            }
+
+        @keyframes qIn {
+            from {
+                opacity: 0;
+                transform: translateX(.8rem)
+            }
+        }
+
+        #queue h3 {
+            font-size: .82rem;
+            color: var(--mut);
+            margin: .1rem .3rem .5rem;
+            font-weight: 600;
+            flex: none
+        }
+
+        #list {
+            list-style: none;
+            padding: 0;
+            overflow: auto;
+            flex: 1
+        }
+
+            #list li {
+                padding: .55rem .7rem;
+                border-radius: .7rem;
+                cursor: pointer;
+                font-size: .88rem;
+                display: grid;
+                gap: .1rem;
+                transition: background .15s;
+            }
+
+                #list li:active {
+                    background: var(--btn)
+                }
+
+                #list li.cur {
+                    background: var(--btn);
+                    box-shadow: inset 3px 0 0 var(--a1)
+                }
+
+                #list li b {
+                    font-weight: 600;
+                    white-space: nowrap;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                    display: flex;
+                    align-items: center;
+                    gap: .35rem
+                }
+
+                    #list li b span.t {
+                        overflow: hidden;
+                        text-overflow: ellipsis
+                    }
+
+                #list li .lk {
+                    display: inline-flex;
+                    flex: none
+                }
+
+                    #list li .lk svg {
+                        width: .8rem;
+                        height: .8rem;
+                        fill: #ff4d6d
+                    }
+
+                #list li small {
+                    color: var(--mut);
+                    white-space: nowrap;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                    font-size: .78rem
+                }
+
+        #sc {
+            position: fixed;
+            left: -9999px;
+            top: 0;
+            width: 300px;
+            height: 120px;
+            border: 0;
+            pointer-events: none
+        }
+
+        #toast {
+            position: fixed;
+            left: 50%;
+            bottom: calc(1.2rem + var(--sb));
+            transform: translate(-50%,1.2rem);
+            opacity: 0;
+            background: var(--sheet);
+            color: var(--tx);
+            padding: .7rem 1.1rem;
+            border-radius: .9rem;
+            line-height: 1.35;
+            transition: opacity .25s,transform .25s;
+            pointer-events: none;
+            z-index: 30;
+            max-width: 86vw;
+            text-align: center;
+            font-size: .88rem;
+            -webkit-backdrop-filter: blur(20px);
+            backdrop-filter: blur(20px);
+            border: 1px solid var(--line);
+            box-shadow: 0 8px 24px -8px rgba(0,0,0,.6);
+        }
+
+            #toast.show {
+                opacity: 1;
+                transform: translate(-50%,0)
+            }
+
+            #toast.err {
+                background: #b3263e;
+                color: #fff;
+                border-color: transparent
+            }
+
+        .modal {
+            position: fixed;
+            inset: 0;
+            background: rgba(0,0,0,.45);
+            display: grid;
+            place-items: center;
+            z-index: 10;
+            -webkit-backdrop-filter: blur(6px);
+            backdrop-filter: blur(6px);
+        }
+
+            .modal:not([hidden]) .sheet {
+                animation: sheetIn .28s cubic-bezier(.2,.9,.25,1)
+            }
+
+        @keyframes sheetIn {
+            from {
+                opacity: 0;
+                transform: translateY(.9rem) scale(.97)
+            }
+        }
+
+        .sheet {
+            position: relative;
+            z-index: 1;
+            width: min(24rem,94vw);
+            max-height: calc(100vh - var(--st) - var(--sb) - 1.5rem);
+            display: flex;
+            flex-direction: column;
+            gap: .75rem;
+            padding: 1rem 1.1rem;
+            border-radius: 1.5rem;
+            overflow: hidden;
+            background: var(--sheet);
+            color: var(--tx);
+            -webkit-backdrop-filter: blur(28px) saturate(1.5);
+            backdrop-filter: blur(28px) saturate(1.5);
+            border: 1px solid var(--line);
+            box-shadow: 0 16px 40px -16px rgba(0,0,0,.7);
+        }
+
+        .sheet-head {
+            display: flex;
+            align-items: center;
+            gap: .6rem;
+            flex: none
+        }
+
+            .sheet-head h2 {
+                flex: 1;
+                font-size: 1.1rem;
+                font-weight: 700
+            }
+
+        .seg {
+            position: relative;
+            flex: none;
+            display: grid;
+            grid-auto-flow: column;
+            grid-auto-columns: 1fr;
+            padding: .2rem;
+            border-radius: .8rem;
+            background: var(--fill);
+            border: 1px solid var(--line);
+        }
+
+        .seg-ind {
+            position: absolute;
+            top: .2rem;
+            bottom: .2rem;
+            left: 0;
+            width: 0;
+            border-radius: .6rem;
+            pointer-events: none;
+            background: var(--seg);
+            box-shadow: 0 1px 3px rgba(0,0,0,.25);
+            transition: transform .3s cubic-bezier(.3,.9,.3,1),width .3s cubic-bezier(.3,.9,.3,1);
+        }
+
+        .seg button {
+            position: relative;
+            z-index: 1;
+            border: 0;
+            background: transparent;
+            padding: .5rem .3rem;
+            border-radius: .6rem;
+            color: var(--mut);
+            transition: color .2s;
+            font-size: .85rem;
+            white-space: nowrap;
+            cursor: pointer;
+        }
+
+            .seg button.on {
+                color: var(--tx);
+                font-weight: 600
+            }
+
+        .sheet-body {
+            flex: 1;
+            min-height: 0;
+            overflow-y: auto;
+            -webkit-overflow-scrolling: touch;
+            padding: .2rem .1rem 1.6rem
+        }
+
+        .pane {
+            display: grid;
+            gap: .9rem;
+            align-content: start
+        }
+
+        .card h4 {
+            font-size: .72rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: .06em;
+            color: var(--mut);
+            padding: 0 .3rem;
+            margin: .4rem 0 .45rem;
+        }
+
+        .grp {
+            display: grid;
+            border-radius: 1rem;
+            background: var(--fill);
+            border: 1px solid var(--line)
+        }
+
+            .grp > .it {
+                padding: .7rem .85rem;
+                display: grid;
+                gap: .5rem
+            }
+
+                .grp > .it + .it {
+                    border-top: 1px solid var(--line)
+                }
+
+        .it .top {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: .6rem 1rem;
+            flex-wrap: wrap;
+            font-size: .88rem
+        }
+
+            .it .top > span {
+                flex: 1 1 auto;
+                min-width: 0
+            }
+
+            .it .top > b {
+                flex: none;
+                font-weight: 500;
+                color: var(--mut);
+                font-variant-numeric: tabular-nums
+            }
+
+        .it small {
+            display: block;
+            color: var(--mut);
+            font-size: .76rem;
+            line-height: 1.35;
+            margin-top: .1rem
+        }
+
+        .it input[type=range] {
+            width: 100%
+        }
+
+        .it input[type=text], .it input[type=password] {
+            background: var(--fill);
+            border: 1px solid var(--line);
+            border-radius: .7rem;
+            padding: .6rem .8rem;
+            color: var(--tx);
+            font-size: .9rem;
+            outline: 0;
+            width: 100%;
+            -webkit-user-select: text;
+            user-select: text;
+        }
+
+            .it input[type=text]:focus, .it input[type=password]:focus {
+                border-color: var(--a1)
+            }
+
+        .it input::placeholder {
+            color: var(--mut);
+            opacity: .7
+        }
+
+        .chips {
+            display: flex;
+            flex-wrap: wrap;
+            gap: .45rem
+        }
+
+        .chip {
+            padding: .5rem .95rem;
+            border-radius: .75rem;
+            border: 1px solid var(--line);
+            background: var(--fill);
+            color: var(--tx);
+            font-size: .84rem;
+            cursor: pointer;
+            transition: background .15s,transform .1s;
+            line-height: 1.25;
+            text-align: center;
+            white-space: nowrap;
+        }
+
+            .chip:active {
+                transform: scale(.96)
+            }
+
+            .chip.on {
+                background: var(--a1);
+                color: var(--ona);
+                border-color: transparent;
+                font-weight: 600
+            }
+
+        .tgrid {
+            display: grid;
+            grid-template-columns: repeat(4,1fr);
+            gap: .8rem .5rem;
+            padding: .1rem 0
+        }
+
+        .th {
+            display: grid;
+            gap: .35rem;
+            justify-items: center;
+            background: none;
+            border: 0;
+            font-size: .72rem;
+            color: var(--mut);
+            cursor: pointer
+        }
+
+            .th i {
+                width: 2.6rem;
+                height: 2.6rem;
+                border-radius: .8rem;
+                display: block;
+                border: 1px solid var(--line);
+                transition: transform .15s;
+            }
+
+            .th:active i {
+                transform: scale(.93)
+            }
+
+            .th.on {
+                color: var(--tx);
+                font-weight: 600
+            }
+
+                .th.on i {
+                    outline: 2px solid var(--tx);
+                    outline-offset: 2px
+                }
+
+        .switch {
+            position: relative;
+            width: 2.9rem;
+            height: 1.75rem;
+            display: block;
+            flex: none
+        }
+
+            .switch input {
+                position: absolute;
+                inset: 0;
+                width: 100%;
+                height: 100%;
+                opacity: 0;
+                cursor: pointer;
+                z-index: 1;
+                margin: 0
+            }
+
+            .switch span {
+                position: absolute;
+                inset: 0;
+                border-radius: 99px;
+                background: var(--btn-h);
+                transition: background .2s
+            }
+
+                .switch span::after {
+                    content: "";
+                    position: absolute;
+                    left: .18rem;
+                    top: .18rem;
+                    width: 1.39rem;
+                    height: 1.39rem;
+                    border-radius: 50%;
+                    background: #fff;
+                    box-shadow: 0 1px 3px rgba(0,0,0,.35);
+                    transition: transform .22s cubic-bezier(.3,.9,.3,1);
+                }
+
+            .switch input:checked + span {
+                background: var(--a1)
+            }
+
+                .switch input:checked + span::after {
+                    transform: translateX(1.15rem)
+                }
+
+        .hint {
+            font-size: .76rem;
+            color: var(--mut);
+            line-height: 1.4;
+            margin-top: .4rem;
+            padding: 0 .2rem
+        }
+
+        #cfgMsg {
+            font-size: .84rem;
+            min-height: 1rem
+        }
+
+            #cfgMsg.ok {
+                color: var(--a1)
+            }
+
+            #cfgMsg.err {
+                color: #ff4d6d
+            }
+
+        #mSearch {
+            background: rgba(0,0,0,.6);
+            z-index: 20
+        }
+
+            #mSearch .sheet {
+                width: 100vw;
+                max-width: 100vw;
+                height: 100vh;
+                max-height: 100vh;
+                border-radius: 0;
+                padding: 0;
+                gap: 0;
+                -webkit-backdrop-filter: none;
+                backdrop-filter: none;
+                animation: none !important;
+                border: 0;
+                box-shadow: none;
+            }
+
+        .search-bar {
+            display: flex;
+            gap: .5rem;
+            padding: .7rem;
+            padding-top: calc(.7rem + var(--st));
+            align-items: center;
+            border-bottom: 1px solid var(--line);
+            flex: none;
+        }
+
+            .search-bar input {
+                flex: 1;
+                min-width: 0;
+                background: var(--fill);
+                border: 1px solid var(--line);
+                border-radius: .8rem;
+                padding: .65rem 1rem;
+                color: var(--tx);
+                font-size: .95rem;
+                outline: 0;
+                -webkit-user-select: text;
+                user-select: text;
+            }
+
+                .search-bar input:focus {
+                    border-color: var(--a1)
+                }
+
+                .search-bar input::placeholder {
+                    color: var(--mut);
+                    opacity: .7
+                }
+
+            .search-bar .cb {
+                width: 2.4rem;
+                height: 2.4rem
+            }
+
+        .search-body {
+            flex: 1;
+            overflow: auto;
+            padding: .5rem .7rem;
+            padding-bottom: calc(.5rem + var(--sb))
+        }
+
+        .search-state {
+            padding: 1.5rem 1rem;
+            text-align: center;
+            color: var(--mut);
+            font-size: .9rem;
+            line-height: 1.4
+        }
+
+            .search-state:empty {
+                display: none
+            }
+
+        #searchResults {
+            list-style: none;
+            padding: 0;
+            display: grid;
+            gap: .1rem
+        }
+
+            #searchResults li {
+                display: flex;
+                gap: .7rem;
+                padding: .5rem;
+                border-radius: .8rem;
+                cursor: pointer;
+                align-items: center;
+                transition: background .15s
+            }
+
+                #searchResults li:active {
+                    background: var(--btn)
+                }
+
+                #searchResults li .cov {
+                    width: 3.1rem;
+                    height: 3.1rem;
+                    border-radius: .5rem;
+                    flex: none;
+                    background: var(--bg2) center/cover
+                }
+
+                #searchResults li .info {
+                    flex: 1;
+                    min-width: 0;
+                    display: grid;
+                    gap: .15rem
+                }
+
+                #searchResults li b {
+                    font-weight: 600;
+                    font-size: .9rem;
+                    white-space: nowrap;
+                    overflow: hidden;
+                    text-overflow: ellipsis
+                }
+
+                #searchResults li small {
+                    color: var(--mut);
+                    font-size: .78rem;
+                    white-space: nowrap;
+                    overflow: hidden;
+                    text-overflow: ellipsis
+                }
+
+                #searchResults li .dur {
+                    color: var(--mut);
+                    font-size: .78rem;
+                    font-variant-numeric: tabular-nums;
+                    flex: none
+                }
+
+        #mLyrics {
+            background: rgba(0,0,0,.55);
+            z-index: 25;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity .2s ease;
+        }
+
+            #mLyrics.open, #mLyrics.dragging {
+                opacity: 1;
+                pointer-events: auto;
+            }
+
+            #mLyrics .sheet {
+                width: 100vw;
+                max-width: 100vw;
+                height: 100vh;
+                max-height: 100vh;
+                border-radius: 0;
+                padding: 0;
+                gap: 0;
+                background: #111116;
+                -webkit-backdrop-filter: none;
+                backdrop-filter: none;
+                border: 0;
+                box-shadow: none;
+                transform: translate3d(0,100%,0);
+                transition: transform .32s cubic-bezier(.2,.9,.25,1);
+                animation: none !important;
+                will-change: transform;
+                touch-action: none;
+            }
+
+            #mLyrics.open .sheet {
+                transform: translate3d(0,0,0);
+            }
+
+            #mLyrics .sheet.dragging {
+                transition: none !important;
+            }
+
+        .lyrics-header {
+            display: flex;
+            align-items: center;
+            gap: .6rem;
+            padding: .65rem .75rem;
+            padding-top: calc(.65rem + var(--st));
+            border-bottom: 1px solid rgba(255,255,255,.07);
+            background: #111116;
+            flex: none;
+            position: relative;
+            z-index: 2;
+        }
+
+            .lyrics-header h2 {
+                flex: 1;
+                font-size: 1.04rem;
+                text-align: center;
+                margin: 0;
+                font-weight: 600;
+                color: #fff;
+            }
+
+            .lyrics-header .cb {
+                color: #fff;
+            }
+
+        #lyricsContainer {
+            flex: 1;
+            min-height: 0;
+            overflow-y: auto;
+            overflow-x: hidden;
+            -webkit-overflow-scrolling: touch;
+            overscroll-behavior: contain;
+            padding: 1.35rem 1.35rem 48vh;
+            display: flex;
+            flex-direction: column;
+            gap: 1.2rem;
+            text-align: left;
+            background: #111116;
+        }
+
+        .lyric-line {
+            font-size: clamp(1.28rem,5.3vw,1.55rem);
+            font-weight: 700;
+            line-height: 1.32;
+            letter-spacing: -.01em;
+            color: #fff;
+            opacity: .36;
+            transition: opacity .26s ease;
+            will-change: opacity;
+            cursor: pointer;
+        }
+
+            .lyric-line.past {
+                opacity: .34;
+            }
+
+            .lyric-line.active {
+                opacity: 1;
+            }
+
+        .lyric-word {
+            display: inline;
+            --p: 0%;
+            background-image: linear-gradient(90deg,
+                #fff var(--p),
+                rgba(255,255,255,.46) var(--p));
+            -webkit-background-clip: text;
+            background-clip: text;
+            -webkit-text-fill-color: transparent;
+            color: transparent;
+            transition: filter .15s linear;
+        }
+
+        .lyric-line.active .lyric-word.active {
+            filter: drop-shadow(0 0 14px rgba(255,255,255,.24));
+        }
+
+        .lyric-line:not(.active) .lyric-word {
+            background-image: none;
+            -webkit-text-fill-color: currentColor;
+            color: rgba(255,255,255,.7);
+            filter: none;
+        }
+
+        .lyric-line.active .lyric-word {
+            background-image: linear-gradient(90deg,
+                #fff var(--p),
+                rgba(255,255,255,.46) var(--p));
+        }
+
+        .lyrics-loading {
+            padding: 2rem 0;
+            text-align: center;
+            color: rgba(255,255,255,.6);
+            font-size: .92rem;
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            #mLyrics .sheet {
+                transition: none !important;
+            }
+
+            .lyric-line {
+                transition: none !important;
+            }
+
+            .lyric-word {
+                transition: none !important;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div id="bg"></div>
+    <div id="mesh"><i></i><i></i><i></i></div>
+    <div id="stars"></div>
+    <div id="shade"></div>
+    <canvas id="viz"></canvas>
+
+    <div id="app">
+        <header>
+            <div class="tools glass">
+                <button id="bSearch" class="ghost" title="Поиск"></button>
+                <button id="bQ" class="ghost" title="Очередь" hidden></button>
+                <button id="bSet" class="ghost" title="Настройки"></button>
+            </div>
+        </header>
+
+        <div id="hero">
+            <div id="heroGreet"></div>
+            <div class="orbwrap">
+                <button id="orb">
+                    <div class="o-in">
+                        <div class="o-b o-b1"></div>
+                        <div class="o-b o-b2"></div>
+                        <div class="o-b o-b3"></div>
+                        <div class="o-lbl">
+                            <div class="o-play"></div>
+                            <div class="o-t">Собрать волну</div>
+                        </div>
+                    </div>
+                </button>
+            </div>
+            <div id="heroHead">
+                <div id="heroTitle">Моя волна</div>
+                <div id="heroSub">Музыка по твоим лайкам</div>
+            </div>
+            <div id="heroChips">
+                <div class="hc" id="hcLikes">Лайков: 0</div>
+            </div>
+            <div id="heroNote"></div>
+        </div>
+
+        <div id="player" hidden>
+            <div id="stage"><div id="coverMove"><div id="cover"></div></div></div>
+            <div id="dock" class="glass">
+                <div id="lyricsHandle" class="lyrics-handle" role="button" aria-label="Открыть текст песни">
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M6.5 15.5L12 10l5.5 5.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
+                </div>
+                <div class="d-top">
+                    <div class="d-info">
+                        <div id="title"></div>
+                        <div id="artist"></div>
+                    </div>
+                    <a id="scLink" class="cb flat" href="#" target="_blank" title="Открыть в SoundCloud"></a>
+                </div>
+                <div class="row">
+                    <span class="time" id="tCur">0:00</span>
+                    <input type="range" id="seek" min="0" max="1000" value="0">
+                    <span class="time" id="tTot">0:00</span>
+                </div>
+                <div id="controls">
+                    <div class="cb-spacer" aria-hidden="true"></div>
+                    <button id="bPrev" class="cb flat" title="Назад"></button>
+                    <button id="bPlay" class="cb" title="Играть/Пауза"></button>
+                    <button id="bNext" class="cb flat" title="Дальше"></button>
+                    <button id="bLike" class="cb flat" title="Лайк"></button>
+                </div>
+                <div class="vol">
+                    <button id="bMute" class="cb flat sm" title="Громкость"></button>
+                    <input type="range" id="vol" min="0" max="100" value="80">
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="queue" class="glass" hidden>
+        <h3>Очередь воспроизведения</h3>
+        <ul id="list"></ul>
+        <button id="bWave" class="chip" style="margin-top:.5rem;width:100%" hidden>Обновить волну</button>
+    </div>
+
+    <iframe id="sc" allow="autoplay; encrypted-media"></iframe>
+    <div id="toast"></div>
+
+    <div id="mSet" class="modal" hidden>
+        <div class="sheet">
+            <div class="sheet-head">
+                <h2>Настройки</h2>
+                <button id="bClose" class="cb flat sm"></button>
+            </div>
+            <div class="seg" id="tabs">
+                <div class="seg-ind" id="segInd"></div>
+                <button class="on" data-tab="look">Внешний вид</button>
+                <button data-tab="account">Аккаунт</button>
+            </div>
+            <div class="sheet-body">
+                <div class="pane" data-pane="look">
+                    <div class="card">
+                        <h4>Тема</h4>
+                        <div class="tgrid" id="tgrid"></div>
+                    </div>
+                    <div class="card">
+                        <h4>Фон</h4>
+                        <div class="chips">
+                            <button class="chip" data-bg="solid">Сплошной</button>
+                            <button class="chip" data-bg="mesh">Градиент</button>
+                            <button class="chip" data-bg="stars">Звёзды</button>
+                            <button class="chip" data-bg="cover">Обложка</button>
+                            <button class="chip" data-bg="custom">Свой</button>
+                        </div>
+                        <input type="file" id="fileBg" accept="image/*" hidden>
+                        <div style="display:flex;gap:.5rem;margin-top:.5rem">
+                            <button id="bPick" class="chip" style="flex:1">Выбрать файл</button>
+                            <button id="bBgDel" class="chip" style="flex:1">Сбросить</button>
+                        </div>
+                    </div>
+                    <div class="card">
+                        <h4>Визуализация</h4>
+                        <div class="chips">
+                            <button class="chip" data-viz="off">Выкл</button>
+                            <button class="chip" data-viz="ring">Кольцо</button>
+                            <button class="chip" data-viz="bars">Столбцы</button>
+                            <button class="chip" data-viz="wave">Волна</button>
+                            <button class="chip" data-viz="particles">Частицы</button>
+                        </div>
+                    </div>
+                    <div class="card">
+                        <h4>Эффекты стекла</h4>
+                        <div id="presets" class="chips" style="margin-bottom:.5rem"></div>
+                        <div class="grp">
+                            <div class="it">
+                                <div class="top"><span>Затемнение</span><b id="vDim">35%</b></div>
+                                <input type="range" id="rDim" min="0" max="80" value="35">
+                            </div>
+                            <div class="it">
+                                <div class="top"><span>Размытие фона</span><b id="vBgb">60 px</b></div>
+                                <input type="range" id="rBgb" min="0" max="100" value="60">
+                            </div>
+                            <div class="it">
+                                <div class="top"><span>Размытие стекла</span><b id="vGlass">10 px</b></div>
+                                <input type="range" id="rGlass" min="0" max="40" value="10">
+                            </div>
+                            <div class="it">
+                                <div class="top"><span>Насыщенность</span><b id="vSat">160%</b></div>
+                                <input type="range" id="rSat" min="50" max="300" value="160">
+                            </div>
+                            <div class="it">
+                                <div class="top"><span>Блеск границ</span><b id="vSpec">85%</b></div>
+                                <input type="range" id="rSpec" min="0" max="100" value="85">
+                            </div>
+                            <div class="it">
+                                <div class="top"><span>Прозрачность</span><b id="vPan">25%</b></div>
+                                <input type="range" id="rPan" min="0" max="100" value="25">
+                            </div>
+                            <div class="it">
+                                <div class="top">
+                                    <span>Отключить стекло</span>
+                                    <label class="switch"><input type="checkbox" id="cGlassOff"><span></span></label>
+                                </div>
+                                <small>Ускоряет работу на слабых устройствах</small>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="pane" data-pane="account" hidden>
+                    <div class="card">
+                        <h4>Способ подключения</h4>
+                        <div class="grp">
+                            <div class="it">
+                                <button id="bLogin" class="chip on" style="width:100%;font-size:.92rem;padding:.75rem .8rem">
+                                    Войти через SoundCloud
+                                </button>
+                                <small class="hint">Откроется окно входа. После входа приложение вернётся сюда и сохранит сессию.</small>
+                            </div>
+                            <div class="it">
+                                <div class="top"><span>Или ссылка на профиль</span></div>
+                                <div style="display:flex;gap:.5rem">
+                                    <input type="text" id="inUser" placeholder="https://soundcloud.com/username" style="flex:1;min-width:0">
+                                    <button id="bUser" class="chip" style="flex:none">OK</button>
+                                </div>
+                                <small class="hint">Только чтение: волна строится по публичным лайкам профиля.</small>
+                            </div>
+                        </div>
+                        <div class="card" style="margin-top:1rem">
+                            <h4>Статус</h4>
+                            <div class="grp">
+                                <div class="it">
+                                    <div class="top"><span id="cfgUser">Не подключён</span></div>
+                                    <small id="cfgMsg"></small>
+                                </div>
+                                <div class="it">
+                                    <button id="bLogout" class="chip" style="width:100%;color:#ff4d6d">
+                                        Выйти и очистить данные
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="mSearch" class="modal" hidden>
+        <div class="sheet">
+            <div class="search-bar">
+                <button id="bSearchClose" class="cb flat"></button>
+                <input type="text" id="searchInput" placeholder="Название трека или исполнитель" autocomplete="off">
+            </div>
+            <div class="search-body">
+                <div id="searchState" class="search-state"></div>
+                <ul id="searchResults"></ul>
+            </div>
+        </div>
+    </div>
+
+    <div id="mLyrics" class="modal" hidden>
+        <div class="sheet" id="lyricsSheet">
+            <div class="lyrics-header">
+                <button id="bLyricsClose" class="cb flat sm"></button>
+                <h2>Текст песни</h2>
+                <div style="width:2.2rem"></div>
+            </div>
+            <div id="lyricsContainer">
+                <div class="lyrics-loading">Загрузка текста...</div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://w.soundcloud.com/player/api.js"></script>
+    <script>
+        const $ = (s, p = document) => p.querySelector(s);
+        const $$ = (s, p = document) => [...p.querySelectorAll(s)];
+        const E = (tag, cls = '', text = '') => {
+            const el = document.createElement(tag);
+            if (cls) el.className = cls;
+            if (text) el.textContent = text;
+            return el;
+        };
+
+        const store = {
+            get: (k, def) => { try { const v = JSON.parse(localStorage.getItem('scw_' + k)); return v === null || v === undefined ? def : v; } catch { return def; } },
+            set: (k, v) => localStorage.setItem('scw_' + k, JSON.stringify(v)),
+            del: (k) => localStorage.removeItem('scw_' + k)
+        };
+
+        let CFG = store.get('cfg', { client_id: '', token: '', name: '', user: '' });
+        let PREFS = store.get('prefs', {
+            theme: 'neon', bg: 'mesh', viz: 'ring', volume: 80,
+            dim: 35, bgb: 60, glass: 10, sat: 160, spec: 85, pan: 25, glassOff: false
+        });
+        let CUSTOM_BG = store.get('customBg', '');
+        let LIKED = new Set(store.get('liked', []));
+        let QUEUE = [];
+        let IDX = -1;
+        let PLAYING = false;
+        let WIDGET = null;
+        let SEEKING = false;
+        let BUSY = false;
+        let LOGIN_CHECKED = false;
+        let SYNC_OK = true;
+
+        let LOAD_TOKEN = 0;
+        let WANT_PLAY = false;
+        let STARTED = false;
+        let WATCHDOG = null;
+        let PLAY_TIMER = null;
+        let LAST_FINISH = 0;
+
+        const SEEDS = 12, WAVE_SIZE = 30;
+
+        const THEMES = [
+            ['neon','Неон','#220b46','#b44cff','#ff3d9a'],
+            ['yandex','Яндекс','#1d1b12','#ffdb4d','#ff6a2b'],
+            ['vk','VK','#10305c','#4a90ff','#2fd0ff'],
+            ['aurora','Аврора','#08303a','#3dffb0','#4d8dff'],
+            ['sunset','Закат','#4a1424','#ff8a3d','#ff3d6e'],
+            ['ocean','Океан','#06394d','#22d3ee','#3b82f6'],
+            ['rose','Роза','#4a1636','#ff7eb6','#ffb86b'],
+            ['forest','Лес','#123420','#7cff6b','#2dd4a7'],
+            ['cyber','Кибер','#0b1020','#00e68a','#ff2bd6'],
+            ['midnight','Полночь','#141c4a','#f5b83d','#6c7bff'],
+            ['mono','Моно','#2a2a30','#8d95aa','#cfd3de'],
+            ['light','Свет','#dfe2f4','#6a5cff','#ff5c9a']
+        ];
+
+        const GLASS_PRESETS = [
+            ['default','Стандарт',{dim:35,bgb:60,glass:10,sat:160,spec:85,pan:25,glassOff:false}],
+            ['strong','Глубокое',{dim:50,bgb:80,glass:20,sat:180,spec:95,pan:35,glassOff:false}],
+            ['lightg','Лёгкое',{dim:15,bgb:30,glass:6,sat:120,spec:60,pan:15,glassOff:false}],
+            ['flat','Плоское',{dim:80,bgb:0,glass:0,sat:100,spec:0,pan:0,glassOff:true}]
+        ];
+
+        const ICONS = {
+            play: '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>',
+            pause: '<svg viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>',
+            prev: '<svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>',
+            next: '<svg viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>',
+            heart: '<svg viewBox="0 0 24 24"><path d="M16.5 3c-1.74 0-3.41.81-4.5 2.09C10.91 3.81 9.24 3 7.5 3 4.42 3 2 5.42 2 8.5c0 3.78 3.4 6.86 8.55 11.54L12 21.35l1.45-1.32C18.6 15.36 22 12.28 22 8.5 22 5.42 19.58 3 16.5 3zm-4.4 15.55l-.1.1-.1-.1C7.14 14.24 4 11.39 4 8.5 4 6.5 5.5 5 7.5 5c1.54 0 3.04.99 3.57 2.36h1.87C13.46 5.99 14.96 5 16.5 5c2 0 3.5 1.5 3.5 3.5 0 2.89-3.14 5.74-7.9 10.05z"/></svg>',
+            heartOn: '<svg viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>',
+            gear: '<svg viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>',
+            list: '<svg viewBox="0 0 24 24"><path d="M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z"/></svg>',
+            search: '<svg viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>',
+            close: '<svg viewBox="0 0 24 24"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>',
+            vol: '<svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg>',
+            mute: '<svg viewBox="0 0 24 24"><path d="M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51C20.63 14.91 21 13.5 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73 4.27 3zM12 4L9.91 6.09 12 8.18V4z"/></svg>',
+            ext: '<svg viewBox="0 0 24 24"><path d="M19 19H5V5h7V3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z"/></svg>'
+        };
+        const ic = n => ICONS[n] || '';
+
+        const fmtTime = s => {
+            if (!isFinite(s) || s < 0) return '0:00';
+            const m = Math.floor(s / 60);
+            const sec = Math.floor(s % 60);
+            return m + ':' + (sec < 10 ? '0' : '') + sec;
+        };
+
+        const toast = (msg, err = false) => {
+            const t = $('#toast');
+            t.textContent = msg;
+            t.className = 'show' + (err ? ' err' : '');
+            clearTimeout(t._t);
+            t._t = setTimeout(() => t.className = '', 3500);
+        };
+
+        function artUrl(t, size) {
+            if (!t || !t.art) return '';
+            const url = String(t.art).replace('http://', 'https://');
+            if (url.includes('default_avatar')) return url;
+            const s = size >= 500 ? 't500x500' : 't300x300';
+            return url.replace(/-(?:large|small|tiny|mini|badge|crop|original|t\d+x\d+|\d+x\d+)(\.[a-z0-9]+)(\?.*)?$/i, `-${s}$1$2`);
+        }
+
+        function normKey(s) {
+            return (s || '').toLowerCase().replace(/[^a-zа-яё0-9]/g, '');
+        }
+
+        function waitForBridge(timeout = 3000) {
+            return new Promise(resolve => {
+                if (window.SCBridge) return resolve(window.SCBridge);
+                const t0 = Date.now();
+                const iv = setInterval(() => {
+                    if (window.SCBridge || Date.now() - t0 > timeout) {
+                        clearInterval(iv);
+                        resolve(window.SCBridge || null);
+                    }
+                }, 50);
+            });
+        }
+
+        const bridgeStub = {
+            request: (id) => window.__bridgeResult && setTimeout(() => window.__bridgeResult(id, { status: 0, body: '{"error":"no bridge"}' }), 0),
+            fetchClientId: (id) => window.__bridgeResult && setTimeout(() => window.__bridgeResult(id, { status: 0, body: '{"error":"no bridge"}' }), 0),
+            getToken: (id) => window.__bridgeResult && setTimeout(() => window.__bridgeResult(id, { status: 200, body: '{"token":""}' }), 0),
+            startLogin: () => toast('Мост недоступен: откройте приложение на Android', true),
+            clearCookies: () => {},
+            updateMedia: () => {},
+            setViz: () => {},
+            setLightBars: () => {},
+            getInsets: () => '0,0,0,0'
+        };
+
+        let bridge = window.SCBridge || bridgeStub;
+        waitForBridge().then(b => { if (b) bridge = b; });
+
+        function applyInsets(s) {
+            try {
+                const p = String(s).split(',').map(Number);
+                if (p.length < 4 || p.some(n => !isFinite(n))) return;
+                const st = document.documentElement.style;
+                st.setProperty('--st', p[0] + 'px');
+                st.setProperty('--sb', p[1] + 'px');
+                st.setProperty('--sl', p[2] + 'px');
+                st.setProperty('--sr', p[3] + 'px');
+            } catch (e) {}
+        }
+        window.__insets = applyInsets;
+
+        function setVizCapture(on) {
+            try { if (typeof bridge.setViz === 'function') bridge.setViz(!!on); } catch (e) {}
+        }
+
+        function openExternal(url) {
+            if (!url || url === '#') { toast('Ссылка недоступна для этого трека', true); return; }
+            let w = null;
+            try { w = window.open(url, '_blank'); } catch (e) { w = null; }
+            if (!w) toast('Не удалось открыть ссылку', true);
+        }
+
+        const PENDING = new Map();
+        let reqSeq = 0;
+        const nid = p => p + (++reqSeq) + '_' + Date.now().toString(36);
+
+        window.__bridgeResult = (id, data) => {
+            const cb = PENDING.get(id);
+            if (!cb) return;
+            PENDING.delete(id);
+            cb(data);
+        };
+
+        function bridgeCall(timeout = 30000) {
+            const id = nid('b');
+            const pr = new Promise((resolve, reject) => {
+                const timer = setTimeout(() => {
+                    if (PENDING.has(id)) {
+                        PENDING.delete(id);
+                        reject(new Error('Таймаут запроса'));
+                    }
+                }, timeout);
+                PENDING.set(id, data => { clearTimeout(timer); resolve(data); });
+            });
+            return { id, pr };
+        }
+
+        function scReq(method, path, params = {}, body = null) {
+            const { id, pr } = bridgeCall();
+            const p = { ...params };
+            if (CFG.client_id) p.client_id = CFG.client_id;
+            if (CFG.token) p.Authorization = 'OAuth ' + CFG.token;
+            bridge.request(id, method, path, JSON.stringify(p), body ? JSON.stringify(body) : 'null');
+            return pr.then(data => {
+                if (data.status >= 200 && data.status < 300) {
+                    try { return JSON.parse(data.body); } catch { return data.body; }
+                }
+                throw new Error('HTTP ' + data.status);
+            });
+        }
+
+        function ensureClientId() {
+            if (CFG.client_id) return Promise.resolve(CFG.client_id);
+            const { id, pr } = bridgeCall(45000);
+            bridge.fetchClientId(id);
+            return pr.then(data => {
+                const res = JSON.parse(data.body);
+                if (!res.client_id) throw new Error('client_id не найден');
+                CFG.client_id = res.client_id;
+                store.set('cfg', CFG);
+                return res.client_id;
+            });
+        }
+
+        function fetchToken() {
+            const { id, pr } = bridgeCall(10000);
+            bridge.getToken(id);
+            return pr.then(data => JSON.parse(data.body));
+        }
+
+        async function scMe() {
+            if (CFG.token) return scReq('GET', '/me');
+            if (CFG.user) return scReq('GET', '/resolve', { url: CFG.user });
+            throw new Error('Нет данных для авторизации');
+        }
+
+        async function scLikes(uid) {
+            const res = await scReq('GET', `/users/${uid}/track_likes`, { limit: 200 });
+            return res.collection || [];
+        }
+
+        async function scRelated(trackId) {
+            try {
+                const res = await scReq('GET', `/tracks/${trackId}/related`, { limit: 20 });
+                return res.collection || [];
+            } catch { return []; }
+        }
+
+        async function scSearch(q, limit = 30) {
+            const res = await scReq('GET', '/search/tracks', { q, limit, filter: 'streamable' });
+            return res.collection || [];
+        }
+
+        function syncMedia() {
+            try {
+                const t = QUEUE[IDX];
+                if (!t) return;
+                bridge.updateMedia(
+                    t.title || '',
+                    t.artist || '',
+                    artUrl(t, 500) || '',
+                    Number(t.dur || 0),
+                    LIKED.has(t.id),
+                    !!PLAYING
+                );
+            } catch (e) { console.log('syncMedia err', e); }
+        }
+
+        window.__mediaSync = syncMedia;
+        window.__mediaCommand = (cmd) => {
+            if (cmd === 'play') { if (WIDGET && !PLAYING) WIDGET.play(); }
+            else if (cmd === 'pause') { if (WIDGET && PLAYING) WIDGET.pause(); }
+            else if (cmd === 'next') nextTrack();
+            else if (cmd === 'prev') prevTrack();
+            else if (cmd === 'like') toggleLike();
+        };
+
+        function applyPrefs() {
+            const r = document.documentElement;
+            r.dataset.theme = PREFS.theme;
+            document.body.dataset.bg = PREFS.bg;
+            document.body.dataset.glass = PREFS.glassOff ? 'off' : 'on';
+            r.style.setProperty('--dim', PREFS.dim / 100);
+            r.style.setProperty('--bgb', PREFS.bgb + 'px');
+            r.style.setProperty('--gb', PREFS.glass + 'px');
+            r.style.setProperty('--sat', (PREFS.sat / 100).toFixed(2));
+            r.style.setProperty('--spec', (PREFS.spec / 100).toFixed(2));
+            r.style.setProperty('--pan', (PREFS.pan / 100).toFixed(2));
+            const tc = $('#tc');
+            if (tc) {
+                const bg1 = getComputedStyle(r).getPropertyValue('--bg1').trim() || '#0b0620';
+                tc.setAttribute('content', bg1);
+            }
+            try { if (typeof bridge.setLightBars === 'function') bridge.setLightBars(PREFS.theme === 'light'); } catch (e) {}
+            paintBg();
+            paintStars();
+            updateViz();
+        }
+
+        function paintBg() {
+            let u = '';
+            if (PREFS.bg === 'cover' && QUEUE[IDX]) u = artUrl(QUEUE[IDX], 1000);
+            else if (PREFS.bg === 'custom') u = CUSTOM_BG;
+            $('#bg').style.backgroundImage = u ? `url("${u.replace(/"/g, '%22')}")` : 'none';
+        }
+
+        function paintStars() {
+            const c = $('#stars');
+            if (c.dataset.built) return;
+            c.dataset.built = '1';
+            for (let i = 0; i < 45; i++) {
+                const s = E('i');
+                const sz = 1 + Math.random() * 2.5;
+                s.style.width = sz + 'px';
+                s.style.height = sz + 'px';
+                s.style.left = Math.random() * 100 + '%';
+                s.style.top = Math.random() * 100 + '%';
+                s.style.animationDelay = (Math.random() * 3) + 's';
+                c.appendChild(s);
+            }
+        }
+
+        let vizCtx = null, vizT = 0, vizRAF = null, particles = null;
+        let vizA1 = '#b44cff', vizA2 = '#ff3d9a';
+        let vizW = 0, vizH = 0, vizDpr = 0;
+        const VIZ_N = 64;
+        const vizLvl = new Float32Array(VIZ_N);
+        let vizBeat = 0, vizEnergy = 0;
+
+        const realRaw = new Float32Array(VIZ_N);
+        let realT = 0, realOk = false, realZeroT = 0, realPeak = 60, bassAvg = 0;
+
+        window.__fft = arr => {
+            if (!arr || arr.length < VIZ_N) return;
+            let sum = 0;
+            for (let i = 0; i < VIZ_N; i++) {
+                realRaw[i] = arr[i];
+                sum += arr[i];
+            }
+            const now = performance.now();
+            realT = now;
+            if (sum > 6) {
+                realOk = true;
+                realZeroT = 0;
+            } else if (!realZeroT) {
+                realZeroT = now;
+            } else if (now - realZeroT > 2500) {
+                realOk = false;
+            }
+        };
+
+        function readVizColors() {
+            const st = getComputedStyle(document.documentElement);
+            vizA1 = st.getPropertyValue('--a1').trim() || '#b44cff';
+            vizA2 = st.getPropertyValue('--a2').trim() || '#ff3d9a';
+        }
+
+        function startViz() {
+            if (!vizRAF && !document.hidden) vizRAF = requestAnimationFrame(vizLoop);
+        }
+
+        function stopViz() {
+            if (vizRAF) cancelAnimationFrame(vizRAF);
+            vizRAF = null;
+        }
+
+        function updateViz() {
+            const cv = $('#viz');
+            if (!vizCtx) vizCtx = cv.getContext('2d');
+            if (PREFS.viz === 'off') {
+                cv.style.display = 'none';
+                stopViz();
+                return;
+            }
+            cv.style.display = 'block';
+            readVizColors();
+            resizeViz();
+            if (PREFS.viz === 'particles' && !particles) initParticles();
+            startViz();
+        }
+
+        function resizeViz() {
+            if (!vizCtx) return;
+            const cv = $('#viz');
+            const dpr = Math.min(2, window.devicePixelRatio || 1);
+            if (vizW === innerWidth && vizH === innerHeight && vizDpr === dpr) return;
+            vizW = innerWidth;
+            vizH = innerHeight;
+            vizDpr = dpr;
+            cv.width = Math.round(innerWidth * dpr);
+            cv.height = Math.round(innerHeight * dpr);
+            cv.style.width = innerWidth + 'px';
+            cv.style.height = innerHeight + 'px';
+            vizCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        }
+
+        function initParticles() {
+            particles = [];
+            for (let i = 0; i < 70; i++) {
+                particles.push({
+                    x: Math.random() * innerWidth,
+                    y: Math.random() * innerHeight,
+                    vx: (Math.random() - .5) * 40,
+                    vy: (Math.random() - .5) * 40,
+                    r: 1.5 + Math.random() * 3,
+                    hue: Math.random()
+                });
+            }
+        }
+
+        window.addEventListener('resize', () => {
+            resizeViz();
+            if (PREFS.viz === 'particles') {
+                particles = null;
+                initParticles();
+            }
+        });
+
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden) stopViz();
+            else if (PREFS.viz !== 'off') startViz();
+        });
+
+        function vizLoop(ts) {
+            vizRAF = requestAnimationFrame(vizLoop);
+            if (ts - vizT < 30) return;
+            const dt = Math.min(.1, (ts - vizT) / 1000);
+            vizT = ts;
+            drawViz(ts, dt);
+        }
+
+        function updateLevels(t, dt) {
+            const real = PLAYING && realOk && (performance.now() - realT < 500);
+
+            if (real) {
+                let mx = 0;
+                for (let i = 0; i < VIZ_N; i++) if (realRaw[i] > mx) mx = realRaw[i];
+                realPeak = Math.max(realPeak * Math.exp(-dt * .25), mx, 40);
+
+                let bass = 0;
+                for (let i = 0; i < 8; i++) bass += realRaw[i];
+                bass /= 8 * realPeak;
+                bassAvg += (bass - bassAvg) * Math.min(1, dt * 2.5);
+                const kick = Math.max(0, Math.min(1, (bass - bassAvg) * 3.4));
+                vizBeat = Math.max(kick, vizBeat * Math.exp(-dt * 8));
+
+                let sum = 0;
+                for (let i = 0; i < VIZ_N; i++) {
+                    const x = i / (VIZ_N - 1);
+                    const v = Math.min(1, (realRaw[i] / realPeak) * (1 + x * .9));
+                    const target = Math.pow(v, .9);
+                    vizLvl[i] += (target - vizLvl[i]) * Math.min(1, dt * (target > vizLvl[i] ? 30 : 9));
+                    sum += vizLvl[i];
+                }
+                vizEnergy = sum / VIZ_N;
+                return;
+            }
+
+            const bpm = 112;
+            const ph = (t * bpm / 60) % 1;
+            const kick = PLAYING ? Math.exp(-ph * 5) : 0;
+            const snare = PLAYING ? Math.exp(-((ph + .5) % 1) * 7) * .6 : 0;
+            vizBeat += (kick - vizBeat) * Math.min(1, dt * 18);
+            let sum = 0;
+            for (let i = 0; i < VIZ_N; i++) {
+                const x = i / (VIZ_N - 1);
+                const low = kick * Math.exp(-x * 4);
+                const mid = snare * Math.exp(-Math.pow((x - .45) * 3, 2));
+                const wob = .5 + .5 * Math.sin(t * (2.1 + x * 3) + i * 1.7) * Math.sin(t * 1.3 + i * .6);
+                const body = (.18 + .22 * wob) * (1 - x * .5);
+                const target = PLAYING ? Math.min(1, body + low * .75 + mid) : .06 + .04 * wob;
+                vizLvl[i] += (target - vizLvl[i]) * Math.min(1, dt * (target > vizLvl[i] ? 22 : 7));
+                sum += vizLvl[i];
+            }
+            vizEnergy = sum / VIZ_N;
+        }
+
+        function rrDist(dx, dy, hw, hh, r) {
+            const bx = hw - r, by = hh - r;
+            let lo = 0, hi = Math.max(hw, hh) * 2 + 10;
+            for (let k = 0; k < 18; k++) {
+                const m = (lo + hi) / 2;
+                const qx = Math.abs(dx * m) - bx, qy = Math.abs(dy * m) - by;
+                const sd = Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - r;
+                if (sd > 0) hi = m; else lo = m;
+            }
+            return lo;
+        }
+
+        function vizAnchor() {
+            const pl = $('#player');
+            const el = (pl && !pl.hidden) ? $('#cover') : $('#orb');
+            if (!el) return null;
+            const b = el.getBoundingClientRect();
+            if (!b.width || !b.height) return null;
+            const hw = b.width / 2, hh = b.height / 2, m = Math.min(hw, hh);
+            const br = getComputedStyle(el).borderTopLeftRadius || '0px';
+            let r = br.indexOf('%') >= 0 ? m * parseFloat(br) / 50 : parseFloat(br);
+            if (!isFinite(r)) r = m * .2;
+            return { cx: b.left + hw, cy: b.top + hh, hw, hh, r: Math.max(0, Math.min(r, m)) };
+        }
+
+        function drawRing(c, W, H, t) {
+            let a = vizAnchor();
+            if (!a) {
+                const m = Math.min(W, H) * .2;
+                a = { cx: W / 2, cy: H / 2, hw: m, hh: m, r: m };
+            }
+            const m = Math.min(a.hw, a.hh);
+            const NB = 72, NS = NB * 2;
+            const gap = m * .1 + 5;
+            const room = Math.min(a.cx - a.hw, W - a.cx - a.hw) - gap - 6;
+            const maxLen = Math.max(8, Math.min(m * .55, room));
+            const dist = new Float32Array(NS);
+            for (let k = 0; k < NS; k++) {
+                const ang = (k / NS) * Math.PI * 2;
+                dist[k] = rrDist(Math.cos(ang), Math.sin(ang), a.hw, a.hh, a.r);
+            }
+            c.lineJoin = 'round';
+            c.beginPath();
+            for (let k = 0; k <= NS; k++) {
+                const kk = k % NS, ang = (kk / NS) * Math.PI * 2;
+                const d = dist[kk] + gap * .55;
+                const x = a.cx + Math.cos(ang) * d, y = a.cy + Math.sin(ang) * d;
+                if (k === 0) c.moveTo(x, y); else c.lineTo(x, y);
+            }
+            c.closePath();
+            c.strokeStyle = vizA1;
+            c.globalAlpha = .35 + vizBeat * .4;
+            c.lineWidth = 1.5 + vizBeat * 2.5;
+            c.stroke();
+            c.lineCap = 'round';
+            c.lineWidth = Math.max(2.5, m * .03);
+            for (let i = 0; i < NB; i++) {
+                const k = i * 2, ang = (k / NS) * Math.PI * 2;
+                const dx = Math.cos(ang), dy = Math.sin(ang);
+                const u = (((ang + Math.PI / 2) / (Math.PI * 2)) % 1 + 1) % 1;
+                const mm = u < .5 ? u * 2 : (1 - u) * 2;
+                const lv = vizLvl[Math.round(mm * (VIZ_N - 1))];
+                const s = dist[k] + gap, e = s + 4 + lv * maxLen;
+                c.beginPath();
+                c.moveTo(a.cx + dx * s, a.cy + dy * s);
+                c.lineTo(a.cx + dx * e, a.cy + dy * e);
+                c.strokeStyle = vizA1; c.globalAlpha = (1 - mm) * .95; c.stroke();
+                c.strokeStyle = vizA2; c.globalAlpha = mm * .95; c.stroke();
+            }
+            c.globalAlpha = 1;
+        }
+
+        function drawBars(c, W, H) {
+            const n = 40, bw = W / n, maxH = H * .24;
+            const g = c.createLinearGradient(0, H - maxH, 0, H);
+            g.addColorStop(0, vizA2);
+            g.addColorStop(1, vizA1);
+            c.fillStyle = g;
+            c.globalAlpha = .6;
+            for (let i = 0; i < n; i++) {
+                const mm = Math.abs(i / (n - 1) * 2 - 1);
+                const lv = vizLvl[Math.round(mm * (VIZ_N - 1) * .85)];
+                const h = 6 + lv * maxH;
+                const x = i * bw + bw * .15, w = bw * .7;
+                c.beginPath();
+                if (c.roundRect) c.roundRect(x, H - h, w, h + 6, Math.min(8, w / 2));
+                else c.rect(x, H - h, w, h + 6);
+                c.fill();
+            }
+            c.globalAlpha = 1;
+        }
+
+        function drawWave(c, W, H, t) {
+            const amp = H * .03 + H * .09 * (vizEnergy * 1.4 + vizBeat * .6);
+            for (let k = 0; k < 3; k++) {
+                const base = H * .74 + k * H * .035;
+                c.beginPath();
+                c.moveTo(0, H);
+                for (let x = 0; x <= W; x += 8) {
+                    const y = base
+                        + Math.sin(x * .012 * (1 + k * .4) + t * (1.2 + k * .5)) * amp * (1 - k * .2)
+                        + Math.sin(x * .005 - t * .8 + k) * amp * .6;
+                    c.lineTo(x, y);
+                }
+                c.lineTo(W, H);
+                c.closePath();
+                c.fillStyle = k % 2 ? vizA2 : vizA1;
+                c.globalAlpha = .22;
+                c.fill();
+                c.strokeStyle = k % 2 ? vizA2 : vizA1;
+                c.globalAlpha = .55;
+                c.lineWidth = 2;
+                c.stroke();
+            }
+            c.globalAlpha = 1;
+        }
+
+        function drawParticles(c, W, H, t, dt) {
+            const sp = PLAYING ? 1.4 + vizBeat * 2 : .6;
+            for (const p of particles) {
+                p.x += p.vx * dt * sp;
+                p.y += p.vy * dt * sp;
+                if (p.x < 0) p.x = W; else if (p.x > W) p.x = 0;
+                if (p.y < 0) p.y = H; else if (p.y > H) p.y = 0;
+                c.beginPath();
+                c.arc(p.x, p.y, p.r * (1 + (PLAYING ? vizBeat * .9 : 0)), 0, Math.PI * 2);
+                c.fillStyle = p.hue < .5 ? vizA1 : vizA2;
+                c.globalAlpha = .5 + .3 * Math.sin(t * 3 + p.hue * 10) + (PLAYING ? vizBeat * .2 : 0);
+                c.fill();
+            }
+            c.globalAlpha = 1;
+        }
+
+        function drawViz(ts, dt) {
+            const c = vizCtx;
+            if (!c) return;
+            const W = innerWidth, H = innerHeight;
+            c.clearRect(0, 0, W, H);
+            const t = ts / 1000;
+            updateLevels(t, dt);
+
+            if (PREFS.viz === 'bars') drawBars(c, W, H);
+            else if (PREFS.viz === 'ring') drawRing(c, W, H, t);
+            else if (PREFS.viz === 'wave') drawWave(c, W, H, t);
+            else if (PREFS.viz === 'particles') {
+                if (!particles) initParticles();
+                drawParticles(c, W, H, t, dt);
+            }
+        }
+
+        function showHero() {
+            $('#hero').hidden = false;
+            $('#player').hidden = true;
+        }
+
+        function showPlayer() {
+            $('#hero').hidden = true;
+            $('#player').hidden = false;
+        }
+
+        function updateHero() {
+            $('#hcLikes').textContent = `Лайков: ${LIKED.size}`;
+            $('#heroGreet').textContent = CFG.name ? `Привет, ${CFG.name}` : '';
+        }
+
+        function updateQueue() {
+            const list = $('#list');
+            list.innerHTML = '';
+            QUEUE.forEach((t, i) => {
+                const li = E('li');
+                if (i === IDX) li.classList.add('cur');
+                const b = E('b');
+                if (LIKED.has(t.id)) {
+                    const lk = E('span', 'lk');
+                    lk.innerHTML = ic('heartOn');
+                    b.appendChild(lk);
+                }
+                b.appendChild(E('span', 't', t.title));
+                li.append(b, E('small', '', t.artist));
+                li.onclick = () => {
+                    IDX = i;
+                    updateNow();
+                    updateQueue();
+                    schedulePlay();
+                    $('#queue').hidden = true;
+                };
+                list.appendChild(li);
+            });
+            $('#bQ').hidden = QUEUE.length === 0;
+            $('#bWave').hidden = QUEUE.length === 0;
+        }
+
+        function updateNow() {
+            const t = QUEUE[IDX];
+            if (!t) return;
+            $('#title').textContent = t.title;
+            $('#artist').textContent = t.artist;
+            $('#scLink').href = t.url || '#';
+            $('#scLink').dataset.href = t.url || '';
+            $('#cover').style.backgroundImage = t.art ? `url("${artUrl(t, 500)}")` : '';
+            $('#tTot').textContent = fmtTime(t.dur / 1000);
+            $('#tCur').textContent = '0:00';
+            $('#seek').value = 0;
+            $('#seek').style.setProperty('--p', '0%');
+            $('#bLike').innerHTML = LIKED.has(t.id) ? ic('heartOn') : ic('heart');
+            $('#bLike').classList.toggle('liked', LIKED.has(t.id));
+            paintBg();
+            syncMedia();
+        }
+
+        function bindWidgetEvents() {
+            const ev = SC.Widget.Events;
+            WIDGET.bind(ev.READY, () => {
+                WIDGET.setVolume(PREFS.volume);
+                if (WANT_PLAY) WIDGET.play();
+            });
+
+            WIDGET.bind(ev.PLAY, () => {
+                STARTED = true;
+                clearTimeout(WATCHDOG);
+                PLAYING = true;
+                document.body.classList.add('playing');
+                $('#bPlay').innerHTML = ic('pause');
+                setVizCapture(true);
+                syncMedia();
+                if (LYRICS_OPEN) {
+                    syncLyricsNow(true);
+                    startLyricsLoop();
+                }
+            });
+
+            WIDGET.bind(ev.PAUSE, () => {
+                PLAYING = false;
+                document.body.classList.remove('playing');
+                $('#bPlay').innerHTML = ic('play');
+                setVizCapture(false);
+                syncMedia();
+                if (LYRICS_OPEN) syncLyricsNow(false);
+            });
+
+            WIDGET.bind(ev.FINISH, () => {
+                if (Date.now() - LAST_FINISH < 1500) return;
+                LAST_FINISH = Date.now();
+                nextTrack();
+            });
+
+            WIDGET.bind(ev.PLAY_PROGRESS, d => {
+                if (SEEKING) return;
+                const t = QUEUE[IDX];
+                if (!t || !t.dur) return;
+                const pct = (d.currentPosition / t.dur) * 1000;
+                $('#seek').value = Math.max(0, Math.min(1000, pct));
+                $('#seek').style.setProperty('--p', (pct / 10) + '%');
+                $('#tCur').textContent = fmtTime(d.currentPosition / 1000);
+
+                if (LYRICS_OPEN) {
+                    setAudioAnchor(d.currentPosition / 1000);
+                }
+            });
+        }
+
+        function ensureWidget() {
+            if (WIDGET) return Promise.resolve();
+            const iframe = $('#sc');
+            iframe.src = 'https://w.soundcloud.com/player/?url=&auto_play=false&show_teaser=false&visual=true&hide_related=true&show_comments=false&show_user=true&show_reposts=false&buying=false&sharing=false&download=false';
+            WIDGET = SC.Widget(iframe);
+            bindWidgetEvents();
+            return new Promise(res => {
+                WIDGET.bind(SC.Widget.Events.READY, () => res());
+                setTimeout(res, 3000);
+            });
+        }
+
+        function schedulePlay() {
+            clearTimeout(PLAY_TIMER);
+            PLAY_TIMER = setTimeout(() => playCurrent(0), 250);
+        }
+
+        async function playCurrent(attempt = 0) {
+            if (IDX < 0 || !QUEUE[IDX]) return;
+            const token = ++LOAD_TOKEN;
+            STARTED = false;
+            WANT_PLAY = true;
+            clearTimeout(WATCHDOG);
+            await ensureWidget();
+            if (token !== LOAD_TOKEN) return;
+            const t = QUEUE[IDX];
+            updateNow();
+            showPlayer();
+            try {
+                WIDGET.load(t.url, {
+                    auto_play: true,
+                    show_teaser: false,
+                    callback: () => {
+                        if (token !== LOAD_TOKEN) return;
+                        WIDGET.setVolume(PREFS.volume);
+                        WIDGET.play();
+                        syncMedia();
+                    }
+                });
+            } catch (e) {
+                toast('Не удалось запустить: ' + e.message, true);
+            }
+
+            WATCHDOG = setTimeout(() => {
+                if (token !== LOAD_TOKEN || STARTED) return;
+                if (attempt < 1) playCurrent(attempt + 1);
+                else {
+                    toast('Трек не стартовал, пропускаю', true);
+                    nextTrack();
+                }
+            }, 8000);
+        }
+
+        function nextTrack() {
+            stopLyricsLoop();
+            LYRICS_FETCHED_ID = null;
+            if (IDX + 1 < QUEUE.length) {
+                IDX++;
+                updateNow();
+                updateQueue();
+                schedulePlay();
+            } else {
+                buildWave();
+                return;
+            }
+            if (LYRICS_OPEN) fetchAndShowLyrics(true);
+        }
+
+        function prevTrack() {
+            stopLyricsLoop();
+            LYRICS_FETCHED_ID = null;
+            if (IDX > 0) {
+                IDX--;
+                updateNow();
+                updateQueue();
+                schedulePlay();
+            }
+            if (LYRICS_OPEN) fetchAndShowLyrics(true);
+        }
+
+        async function toggleLike() {
+            const t = QUEUE[IDX];
+            if (!t) return;
+            const on = !LIKED.has(t.id);
+            if (on) LIKED.add(t.id); else LIKED.delete(t.id);
+            store.set('liked', [...LIKED]);
+            updateNow();
+            updateQueue();
+            updateHero();
+            const btn = $('#bLike');
+            btn.classList.remove('pop');
+            void btn.offsetWidth;
+            btn.classList.add('pop');
+            syncMedia();
+
+            if (CFG.token && SYNC_OK) {
+                try {
+                    const me = await scMe();
+                    await scReq(on ? 'PUT' : 'DELETE', `/users/${me.id}/track_likes/${t.id}`);
+                } catch (e) {
+                    if (/40[13]/.test(e.message)) {
+                        SYNC_OK = false;
+                        toast('SoundCloud не принимает лайки из приложения, сохраняю локально', true);
+                    }
+                }
+            }
+        }
+
+        async function buildWave() {
+            if (BUSY) return;
+            BUSY = true;
+            $('#orb').classList.add('busy');
+            $('#heroNote').textContent = 'Собираю волну…';
+
+            try {
+                if (!CFG.token && !CFG.user) throw new Error('Сначала войди в аккаунт или подключи профиль');
+                await ensureClientId();
+                const me = await scMe();
+                const uid = me.id;
+                const scLikesRaw = await scLikes(uid);
+                const likedTracks = scLikesRaw.filter(x => x.track).map(x => x.track);
+                if (!likedTracks.length) throw new Error('Лайков пока нет: полайкай несколько треков');
+
+                const likedIds = new Set(likedTracks.map(t => t.id));
+                [...LIKED].forEach(id => likedIds.add(id));
+                const seenKeys = new Set(likedTracks.map(t => normKey(t.title)));
+                const seeds = likedTracks.slice(0, Math.min(SEEDS, likedTracks.length));
+
+                const chunks = [];
+                for (let i = 0; i < seeds.length; i += 4) chunks.push(seeds.slice(i, i + 4));
+                const results = [];
+                for (const chunk of chunks) {
+                    const parts = await Promise.all(chunk.map(t => scRelated(t.id)));
+                    results.push(...parts.flat());
+                }
+
+                const found = [];
+                for (const t of results) {
+                    if (!t || !t.id) continue;
+                    if (likedIds.has(t.id)) continue;
+                    if (t.access === 'blocked') continue;
+                    if (t.embeddable_by && t.embeddable_by !== 'all') continue;
+                    const k = normKey(t.title);
+                    if (k.length < 5 || seenKeys.has(k)) continue;
+                    seenKeys.add(k);
+                    found.push({
+                        id: t.id,
+                        title: t.title || '',
+                        artist: (t.user && t.user.username) || '',
+                        url: t.permalink_url || '',
+                        art: t.artwork_url || (t.user && t.user.avatar_url) || '',
+                        dur: t.duration || 0
+                    });
+                }
+
+                if (!found.length) throw new Error('Не нашлось новых треков, попробуй ещё раз');
+                found.sort(() => Math.random() - .5);
+                QUEUE = found.slice(0, WAVE_SIZE);
+                IDX = 0;
+                LYRICS_FETCHED_ID = null;
+                updateQueue();
+                $('#heroNote').textContent = `Готово: ${QUEUE.length} треков`;
+                await playCurrent();
+            } catch (e) {
+                console.error(e);
+                $('#heroNote').textContent = '';
+                toast(e.message || 'Ошибка сборки волны', true);
+            } finally {
+                BUSY = false;
+                $('#orb').classList.remove('busy');
+            }
+        }
+
+        async function checkLoginAfterReload() {
+            if (LOGIN_CHECKED) return;
+            LOGIN_CHECKED = true;
+            if (!localStorage.getItem('loginPending')) return;
+            localStorage.removeItem('loginPending');
+            try {
+                const tok = (await fetchToken()).token;
+                if (!tok) {
+                    toast('Вход не завершён', true);
+                    return;
+                }
+                const cid = await ensureClientId();
+                CFG.client_id = cid;
+                CFG.token = tok;
+                const me = await scMe();
+                CFG.name = me.username || '';
+                store.set('cfg', CFG);
+                updateHero();
+                updateAccountUI();
+                toast('Вход выполнен: ' + CFG.name);
+            } catch (e) {
+                toast('Ошибка входа: ' + e.message, true);
+            }
+        }
+
+        async function connectByProfile() {
+            const url = $('#inUser').value.trim();
+            if (!url) {
+                toast('Введи ссылку на профиль', true);
+                return;
+            }
+            try {
+                await ensureClientId();
+                CFG.token = '';
+                let normUrl = url;
+                if (!/^https?:\/\//.test(normUrl)) normUrl = 'https://' + normUrl;
+                normUrl = normUrl.split('?')[0].replace(/\/+$/, '');
+                CFG.user = normUrl;
+                const me = await scMe();
+                if (me.kind !== 'user') throw new Error('Это не ссылка на профиль');
+                CFG.name = me.username || '';
+                store.set('cfg', CFG);
+                updateHero();
+                updateAccountUI();
+                toast('Профиль подключён: ' + CFG.name);
+            } catch (e) {
+                toast('Ошибка: ' + e.message, true);
+            }
+        }
+
+        function updateAccountUI() {
+            const msg = $('#cfgMsg'), usr = $('#cfgUser');
+            if (CFG.token) {
+                msg.textContent = 'Вход выполнен, полный доступ';
+                msg.className = 'ok';
+                usr.textContent = CFG.name;
+            } else if (CFG.user) {
+                msg.textContent = 'Профиль подключён, чтение лайков';
+                msg.className = 'ok';
+                usr.textContent = CFG.name;
+            } else {
+                msg.textContent = '';
+                msg.className = '';
+                usr.textContent = 'Не подключён';
+            }
+        }
+
+        function doLogin() {
+            localStorage.setItem('loginPending', '1');
+            bridge.startLogin();
+        }
+
+        function doLogout() {
+            bridge.clearCookies();
+            CFG = { client_id: CFG.client_id || '', token: '', name: '', user: '' };
+            store.set('cfg', CFG);
+            LIKED.clear();
+            store.set('liked', []);
+            updateHero();
+            updateAccountUI();
+            toast('Вы вышли из аккаунта');
+        }
+
+        let searchTimer = null;
+        let searchSeq = 0;
+
+        function openSearch() {
+            $('#mSearch').hidden = false;
+            setTimeout(() => $('#searchInput').focus(), 50);
+        }
+
+        function closeSearch() {
+            $('#mSearch').hidden = true;
+            $('#searchInput').blur();
+        }
+
+        async function doSearch(q) {
+            const seq = ++searchSeq;
+            const state = $('#searchState');
+            const res = $('#searchResults');
+            q = (q || '').trim();
+            if (!q) {
+                state.textContent = 'Введи название трека или исполнителя';
+                res.innerHTML = '';
+                return;
+            }
+            state.textContent = 'Ищу…';
+            res.innerHTML = '';
+            try {
+                await ensureClientId();
+                const items = await scSearch(q, 30);
+                if (seq !== searchSeq) return;
+                if (!items.length) {
+                    state.textContent = 'Ничего не найдено';
+                    return;
+                }
+                state.textContent = '';
+                items.forEach(t => {
+                    if (!t || !t.id) return;
+                    const li = E('li');
+                    const cov = E('div', 'cov');
+                    const art = artUrl({ art: t.artwork_url || (t.user && t.user.avatar_url) || '' }, 200);
+                    if (art) cov.style.backgroundImage = `url("${art}")`;
+                    const info = E('div', 'info');
+                    info.append(
+                        E('b', '', t.title || 'Без названия'),
+                        E('small', '', (t.user && t.user.username) || '')
+                    );
+                    const dur = E('div', 'dur', fmtTime((t.duration || 0) / 1000));
+                    li.append(cov, info, dur);
+                    li.onclick = () => {
+                        const track = {
+                            id: t.id,
+                            title: t.title || '',
+                            artist: (t.user && t.user.username) || '',
+                            url: t.permalink_url || '',
+                            art: t.artwork_url || (t.user && t.user.avatar_url) || '',
+                            dur: t.duration || 0
+                        };
+                        if (!QUEUE.length) {
+                            QUEUE = [track];
+                            IDX = 0;
+                        } else {
+                            const insertAt = Math.max(0, IDX) + 1;
+                            QUEUE.splice(insertAt, 0, track);
+                            IDX = insertAt;
+                        }
+                        LYRICS_FETCHED_ID = null;
+                        updateQueue();
+                        closeSearch();
+                        schedulePlay();
+                    };
+                    res.appendChild(li);
+                });
+            } catch (e) {
+                if (seq !== searchSeq) return;
+                state.textContent = 'Ошибка поиска: ' + e.message;
+            }
+        }
+
+        function openSettings() {
+            $('#mSet').hidden = false;
+            syncSettingsUI();
+            updateAccountUI();
+            requestAnimationFrame(() => {
+                const cur = $('.seg button.on');
+                if (cur) moveInd(cur);
+            });
+        }
+
+        function closeSettings() {
+            $('#mSet').hidden = true;
+        }
+
+        function moveInd(btn) {
+            const seg = $('#tabs'), ind = $('#segInd');
+            const br = btn.getBoundingClientRect(), sr = seg.getBoundingClientRect();
+            ind.style.width = br.width + 'px';
+            ind.style.transform = `translateX(${br.left - sr.left}px)`;
+        }
+
+        function setSlider(rid, vid, val, unit) {
+            const r = $(rid), v = $(vid);
+            if (r) {
+                r.value = val;
+                r.style.setProperty('--p', ((val - r.min) / (r.max - r.min) * 100) + '%');
+            }
+            if (v) v.textContent = val + unit;
+        }
+
+        function syncSettingsUI() {
+            const tg = $('#tgrid');
+            tg.innerHTML = '';
+            THEMES.forEach(([id, name, bg2, a1, a2]) => {
+                const b = E('button', 'th' + (PREFS.theme === id ? ' on' : ''));
+                const i = E('i');
+                i.style.background = `linear-gradient(135deg, ${a1} 50%, ${a2} 50%)`;
+                b.append(i, document.createTextNode(name));
+                b.onclick = () => {
+                    PREFS.theme = id;
+                    savePrefs();
+                    applyPrefs();
+                    syncSettingsUI();
+                };
+                tg.appendChild(b);
+            });
+
+            $$('.chip[data-bg]').forEach(b => b.classList.toggle('on', b.dataset.bg === PREFS.bg));
+            $$('.chip[data-viz]').forEach(b => b.classList.toggle('on', b.dataset.viz === PREFS.viz));
+
+            const pg = $('#presets');
+            pg.innerHTML = '';
+            GLASS_PRESETS.forEach(([id, name, obj]) => {
+                const b = E('button', 'chip', name);
+                b.onclick = () => {
+                    Object.assign(PREFS, obj);
+                    savePrefs();
+                    applyPrefs();
+                    syncSettingsUI();
+                };
+                pg.appendChild(b);
+            });
+
+            setSlider('#rDim', '#vDim', PREFS.dim, '%');
+            setSlider('#rBgb', '#vBgb', PREFS.bgb, ' px');
+            setSlider('#rGlass', '#vGlass', PREFS.glass, ' px');
+            setSlider('#rSat', '#vSat', PREFS.sat, '%');
+            setSlider('#rSpec', '#vSpec', PREFS.spec, '%');
+            setSlider('#rPan', '#vPan', PREFS.pan, '%');
+            $('#cGlassOff').checked = PREFS.glassOff;
+        }
+
+        function savePrefs() {
+            store.set('prefs', PREFS);
+        }
+
+        function bindSlider(sel, apply, vsel, unit) {
+            const el = $(sel);
+            if (!el) return;
+            el.addEventListener('input', () => {
+                const v = +el.value;
+                el.style.setProperty('--p', ((v - el.min) / (el.max - el.min) * 100) + '%');
+                const ve = $(vsel);
+                if (ve) ve.textContent = v + unit;
+                apply(v);
+                applyPrefs();
+                savePrefs();
+            });
+        }
+
+        /* ================= ТЕКСТ ПЕСНИ + КАРАОКЕ ================= */
+
+        let LYRICS_DATA = [];
+        let LYRICS_OPEN = false;
+        let LYRICS_FETCH_SEQ = 0;
+        let LYRICS_FETCHED_ID = null;
+
+        let AUDIO_ANCHOR_TIME = 0;
+        let AUDIO_ANCHOR_PERF = 0;
+        let LYRICS_RAF = null;
+        let LYRIC_POS_TIMER = null;
+
+        let ACTIVE_LINE_IDX = -2;
+        let ACTIVE_WORD_IDX = -2;
+        let ACTIVE_WORD_EL = null;
+        let USER_SCROLLED_AT = 0;
+        let LAST_DOCK_DRAG_AT = 0;
+
+        const nowMs = () => performance.now();
+
+        function setAudioAnchor(sec) {
+            AUDIO_ANCHOR_TIME = Number(sec) || 0;
+            AUDIO_ANCHOR_PERF = nowMs();
+        }
+
+        function getEstimatedAudioTime() {
+            if (!PLAYING) return AUDIO_ANCHOR_TIME;
+            const dt = (nowMs() - AUDIO_ANCHOR_PERF) / 1000;
+            return AUDIO_ANCHOR_TIME + Math.max(0, Math.min(dt, 0.35));
+        }
+
+        function openLyricsSheet(pushHistory = true) {
+            const modal = $('#mLyrics');
+            const sheet = $('#lyricsSheet');
+            modal.hidden = false;
+            modal.classList.remove('dragging');
+            sheet.classList.remove('dragging');
+            sheet.style.transform = '';
+            requestAnimationFrame(() => modal.classList.add('open'));
+            LYRICS_OPEN = true;
+
+            if (pushHistory && !(history.state && history.state.scwLyrics)) {
+                try {
+                    history.pushState({ scwLyrics: true }, '');
+                } catch (e) {}
+            }
+        }
+
+        function closeLyricsSheet(fromHistory = false) {
+            const modal = $('#mLyrics');
+            const sheet = $('#lyricsSheet');
+            if (!modal || !sheet) return;
+
+            modal.classList.remove('open', 'dragging');
+            sheet.classList.remove('dragging');
+            sheet.style.transform = '';
+            const wasOpen = LYRICS_OPEN;
+            LYRICS_OPEN = false;
+            stopLyricsLoop();
+
+            setTimeout(() => {
+                if (!LYRICS_OPEN) modal.hidden = true;
+            }, 330);
+
+            if (!fromHistory && wasOpen && history.state && history.state.scwLyrics) {
+                try { history.back(); } catch (e) {}
+            }
+        }
+
+        function openLyricsForCurrent() {
+            const t = QUEUE[IDX];
+            if (!t) {
+                toast('Нет активного трека', true);
+                return;
+            }
+            openLyricsSheet(true);
+            if (LYRICS_FETCHED_ID !== t.id) {
+                fetchAndShowLyrics(true);
+            } else {
+                syncLyricsNow(true);
+                startLyricsLoop();
+            }
+        }
+
+        window.addEventListener('popstate', () => {
+            if (LYRICS_OPEN) closeLyricsSheet(true);
+        });
+
+        function countSyllables(word) {
+            const w = String(word).toLowerCase();
+            const vowels = w.match(/[аеёиоуыэюяaeiouy]/g);
+            let n = vowels ? vowels.length : 0;
+            if (n === 0) n = Math.max(1, Math.round(w.length / 3));
+            return n;
+        }
+
+        function buildSmartWords(line, lineStart, nextStart, trackDur) {
+            const tokens = line.text.match(/\S+/g);
+            if (!tokens || !tokens.length) return null;
+
+            const weights = [];
+            let totalW = 0;
+
+            for (const token of tokens) {
+                const syl = countSyllables(token);
+                let w = syl;
+                if (token.length <= 2 && syl <= 1) w = 0.62;
+                else w = syl + (token.length > 7 ? 0.28 : 0);
+                if (/[,;:—–-]$/.test(token)) w += 0.34;
+                if (/[.!?…]$/.test(token)) w += 0.52;
+                if (/["»”]$/.test(token)) w += 0.14;
+                w = Math.max(0.45, w);
+                weights.push(w);
+                totalW += w;
+            }
+
+            const speechDur = Math.max(0.85, totalW * 0.31);
+            const hasNext = Number.isFinite(nextStart) && nextStart > lineStart;
+            const avail = hasNext
+                ? nextStart - lineStart
+                : (trackDur > lineStart ? Math.min(trackDur - lineStart, speechDur * 1.35) : speechDur * 1.2);
+
+            let lineDur;
+            if (!hasNext) {
+                lineDur = speechDur;
+            } else if (avail > speechDur * 1.38 + 0.55) {
+                lineDur = speechDur;
+            } else if (avail < 0.45) {
+                lineDur = Math.max(0.35, avail);
+            } else {
+                lineDur = Math.min(Math.max(0.55, avail - 0.08), speechDur * 1.3);
+            }
+
+            const words = [];
+            let cursor = lineStart;
+            for (let i = 0; i < tokens.length; i++) {
+                const wDur = lineDur * (weights[i] / totalW);
+                words.push({
+                    start: cursor,
+                    end: cursor + wDur,
+                    text: tokens[i]
+                });
+                cursor += wDur;
+            }
+            return words;
+        }
+
+        function parseTimestamp(m) {
+            const min = parseInt(m[1], 10) || 0;
+            const sec = parseInt(m[2], 10) || 0;
+            const frac = String(m[3] || '0').padEnd(3, '0');
+            return min * 60 + sec + parseInt(frac, 10) / 1000;
+        }
+
+        function parseLRC(text, totalDur = 0, synced = true) {
+            if (!text) return [];
+            const rawLines = String(text).replace(/\r/g, '').split('\n');
+
+            if (!synced) {
+                const out = [];
+                for (const l of rawLines) {
+                    const s = l.trim();
+                    if (s) out.push({ time: null, end: null, text: s, words: null });
+                }
+                return out;
+            }
+
+            let offsetSec = 0;
+            const offMatch = text.match(/\[offset:([+-]?\d+)\]/i);
+            if (offMatch) offsetSec = parseInt(offMatch[1], 10) / 1000;
+
+            const lineTagRe = /^\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]/;
+            const wordTagRe = /<(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?>/g;
+            const lines = [];
+
+            for (const raw of rawLines) {
+                const line = raw.trim();
+                if (!line || /^\[(ar|ti|al|by|re|ve|length|offset):/i.test(line)) continue;
+
+                const times = [];
+                let rest = line;
+                let m;
+                while ((m = rest.match(lineTagRe))) {
+                    let tm = parseTimestamp(m) + offsetSec;
+                    if (tm < 0) tm = 0;
+                    times.push(tm);
+                    rest = rest.slice(m[0].length);
+                }
+
+                if (!times.length) continue;
+                rest = rest.trim();
+                if (!rest) continue;
+
+                const wordMatches = [...rest.matchAll(wordTagRe)];
+                let words = null;
+                let textOnly = rest.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+
+                if (wordMatches.length) {
+                    const ws = [];
+                    for (let i = 0; i < wordMatches.length; i++) {
+                        const wm = wordMatches[i];
+                        let st = parseTimestamp(wm) + offsetSec;
+                        if (st < 0) st = 0;
+                        const from = wm.index + wm[0].length;
+                        const to = wordMatches[i + 1] ? wordMatches[i + 1].index : rest.length;
+                        const wtxt = rest.slice(from, to).replace(/<[^>]+>/g, '').trim();
+                        if (wtxt) ws.push({ start: st, end: st, text: wtxt, exact: true });
+                    }
+                    if (ws.length) {
+                        words = ws;
+                        if (!textOnly) textOnly = ws.map(w => w.text).join(' ');
+                    }
+                }
+
+                if (!textOnly) continue;
+
+                for (const t0 of times) {
+                    let lineWords = null;
+                    if (words) {
+                        lineWords = words.map(w => ({ ...w }));
+                        if (lineWords.length && lineWords[0].start < t0 && t0 > 0) {
+                            const shift = t0 - lineWords[0].start;
+                            lineWords.forEach(w => { w.start += shift; });
+                        }
+                    }
+                    lines.push({
+                        time: t0,
+                        end: t0,
+                        text: textOnly,
+                        words: lineWords
+                    });
+                }
+            }
+
+            lines.sort((a, b) => a.time - b.time);
+
+            for (let i = 0; i < lines.length; i++) {
+                const nextStart = lines[i + 1] ? lines[i + 1].time : null;
+                let lineEnd = nextStart != null ? nextStart : (totalDur > lines[i].time ? totalDur : lines[i].time + 5);
+                if (lineEnd < lines[i].time) lineEnd = lines[i].time;
+
+                lines[i].end = lineEnd;
+
+                if (lines[i].words && lines[i].words.length && lines[i].words[0].exact) {
+                    const ws = lines[i].words;
+                    for (let j = 0; j < ws.length; j++) {
+                        if (ws[j].start < lines[i].time) ws[j].start = lines[i].time;
+                        const nextW = ws[j + 1] ? ws[j + 1].start : lineEnd;
+                        ws[j].end = Math.max(ws[j].start, nextW);
+                    }
+                } else {
+                    const smart = buildSmartWords(lines[i], lines[i].time, nextStart, totalDur);
+                    if (smart) {
+                        lines[i].words = smart;
+                        lines[i].end = smart[smart.length - 1].end;
+                    }
+                }
+            }
+
+            return lines;
+        }
+
+        function renderLyrics() {
+            const container = $('#lyricsContainer');
+            container.innerHTML = '';
+            ACTIVE_LINE_IDX = -2;
+            ACTIVE_WORD_IDX = -2;
+            ACTIVE_WORD_EL = null;
+
+            if (!LYRICS_DATA.length) {
+                container.innerHTML = '<div class="lyrics-loading">Текст не найден</div>';
+                return;
+            }
+
+            LYRICS_DATA.forEach((line, i) => {
+                const div = E('div', 'lyric-line');
+                div.dataset.index = i;
+
+                if (line.words && line.words.length) {
+                    line.words.forEach((w, wi) => {
+                        if (wi > 0) div.appendChild(document.createTextNode(' '));
+                        const sp = E('span', 'lyric-word', w.text);
+                        sp.dataset.wi = wi;
+                        sp.style.setProperty('--p', '0%');
+                        div.appendChild(sp);
+                    });
+                } else {
+                    div.textContent = line.text;
+                }
+
+                div.addEventListener('click', () => {
+                    if (line.time == null || !WIDGET) return;
+                    const t = QUEUE[IDX];
+                    if (!t || !t.dur) return;
+                    WIDGET.seekTo(Math.round(line.time * 1000));
+                    setAudioAnchor(line.time);
+                    setTimeout(() => {
+                        if (LYRICS_OPEN) syncLyricsNow(true);
+                    }, 180);
+                });
+
+                container.appendChild(div);
+            });
+
+            container.ontouchstart = () => { USER_SCROLLED_AT = nowMs(); };
+            container.onscroll = () => { USER_SCROLLED_AT = nowMs(); };
+        }
+
+        function startLyricsLoop() {
+            stopLyricsLoop();
+            if (!LYRICS_DATA.length) return;
+
+            const tickPos = () => {
+                if (!LYRICS_OPEN || !WIDGET) return;
+                try {
+                    WIDGET.getPosition(pos => {
+                        if (!LYRICS_OPEN) return;
+                        setAudioAnchor(pos / 1000);
+                        renderKaraokeFrame();
+                    });
+                } catch (e) {}
+            };
+
+            tickPos();
+            LYRIC_POS_TIMER = setInterval(tickPos, 110);
+
+            const raf = () => {
+                if (!LYRICS_OPEN) {
+                    LYRICS_RAF = null;
+                    return;
+                }
+                if (PLAYING) renderKaraokeFrame();
+                LYRICS_RAF = requestAnimationFrame(raf);
+            };
+            LYRICS_RAF = requestAnimationFrame(raf);
+        }
+
+        function stopLyricsLoop() {
+            if (LYRIC_POS_TIMER) {
+                clearInterval(LYRIC_POS_TIMER);
+                LYRIC_POS_TIMER = null;
+            }
+            if (LYRICS_RAF) {
+                cancelAnimationFrame(LYRICS_RAF);
+                LYRICS_RAF = null;
+            }
+        }
+
+        function syncLyricsNow(forceScroll = false) {
+            if (!WIDGET || !LYRICS_OPEN || !LYRICS_DATA.length) return;
+            try {
+                WIDGET.getPosition(pos => {
+                    if (!LYRICS_OPEN) return;
+                    setAudioAnchor(pos / 1000);
+                    renderKaraokeFrame(forceScroll);
+                });
+            } catch (e) {}
+        }
+
+        function findActiveLine(time) {
+            let lo = 0, hi = LYRICS_DATA.length - 1;
+            let ans = -1;
+            while (lo <= hi) {
+                const mid = (lo + hi) >> 1;
+                const tm = LYRICS_DATA[mid].time;
+                if (tm == null) return -1;
+                if (time >= tm) {
+                    ans = mid;
+                    lo = mid + 1;
+                } else {
+                    hi = mid - 1;
+                }
+            }
+            return ans;
+        }
+
+        function scrollLineIntoView(lineEl, container, force = false) {
+            if (!lineEl || !container) return;
+            if (!force && nowMs() - USER_SCROLLED_AT < 3600) return;
+
+            const targetTop = Math.max(
+                0,
+                lineEl.offsetTop - container.clientHeight * 0.38 + lineEl.offsetHeight / 2
+            );
+
+            const curTop = container.scrollTop;
+            if (Math.abs(curTop - targetTop) < 8) return;
+
+            if (force || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+                container.scrollTop = targetTop;
+            } else {
+                container.scrollTo({ top: targetTop, behavior: 'smooth' });
+            }
+        }
+
+        function renderKaraokeFrame(forceScroll = false) {
+            if (!LYRICS_DATA.length) return;
+            if (LYRICS_DATA[0].time == null) return;
+
+            const time = getEstimatedAudioTime();
+            const activeIdx = findActiveLine(time);
+            const lineEls = $$('#lyricsContainer .lyric-line');
+
+            if (activeIdx !== ACTIVE_LINE_IDX) {
+                for (let i = 0; i < lineEls.length; i++) {
+                    const el = lineEls[i];
+                    const isActive = i === activeIdx;
+                    el.classList.toggle('active', isActive);
+                    el.classList.toggle('past', activeIdx >= 0 && i < activeIdx);
+
+                    if (!isActive) {
+                        $$('.lyric-word', el).forEach(w => {
+                            w.classList.remove('active');
+                            w.style.setProperty('--p', '0%');
+                        });
+                    }
+                }
+
+                ACTIVE_LINE_IDX = activeIdx;
+                ACTIVE_WORD_IDX = -2;
+                ACTIVE_WORD_EL = null;
+
+                if (activeIdx >= 0 && lineEls[activeIdx]) {
+                    const cont = $('#lyricsContainer');
+                    const targetEl = lineEls[activeIdx];
+                    requestAnimationFrame(() => scrollLineIntoView(targetEl, cont, forceScroll || ACTIVE_LINE_IDX < 0));
+                }
+            }
+
+            if (activeIdx < 0) return;
+
+            const line = LYRICS_DATA[activeIdx];
+            const lineEl = lineEls[activeIdx];
+            if (!lineEl || !line.words || !line.words.length) return;
+
+            const words = line.words;
+            let wi = -1;
+
+            if (time < words[0].start) {
+                wi = -1;
+            } else if (time >= words[words.length - 1].end) {
+                wi = words.length;
+            } else {
+                for (let j = 0; j < words.length; j++) {
+                    if (time >= words[j].start && time < words[j].end) {
+                        wi = j;
+                        break;
+                    }
+                }
+            }
+
+            const wordSpans = $$('.lyric-word', lineEl);
+
+            if (wi !== ACTIVE_WORD_IDX) {
+                for (let j = 0; j < wordSpans.length; j++) {
+                    const sp = wordSpans[j];
+                    sp.classList.remove('active');
+                    if (j < wi) {
+                        sp.style.setProperty('--p', '100%');
+                    } else if (j > wi) {
+                        sp.style.setProperty('--p', '0%');
+                    }
+                }
+
+                ACTIVE_WORD_IDX = wi;
+                ACTIVE_WORD_EL = (wi >= 0 && wi < wordSpans.length) ? wordSpans[wi] : null;
+                if (ACTIVE_WORD_EL) {
+                    ACTIVE_WORD_EL.classList.add('active');
+                }
+            }
+
+            if (ACTIVE_WORD_EL && ACTIVE_WORD_IDX >= 0 && ACTIVE_WORD_IDX < words.length) {
+                const w = words[ACTIVE_WORD_IDX];
+                const spanDur = Math.max(0.05, w.end - w.start);
+                const p = Math.max(0, Math.min(1, (time - w.start) / spanDur));
+                ACTIVE_WORD_EL.style.setProperty('--p', (p * 100).toFixed(1) + '%');
+            }
+        }
+
+        async function fetchAndShowLyrics(keepOpen = false) {
+            const t = QUEUE[IDX];
+            if (!t) {
+                toast('Нет активного трека', true);
+                return;
+            }
+
+            const seq = ++LYRICS_FETCH_SEQ;
+            const container = $('#lyricsContainer');
+            stopLyricsLoop();
+
+            if (!keepOpen) openLyricsSheet(true);
+
+            container.innerHTML = '<div class="lyrics-loading">Загрузка текста...</div>';
+            LYRICS_DATA = [];
+
+            try {
+                const durSec = t.dur ? Math.round(t.dur / 1000) : '';
+                const baseParams = new URLSearchParams({
+                    artist_name: t.artist || '',
+                    track_name: t.title || ''
+                });
+                if (durSec) baseParams.set('duration', String(durSec));
+
+                let data = null;
+
+                try {
+                    const r = await fetch(`https://lrclib.net/api/get?${baseParams.toString()}`);
+                    if (r.ok) data = await r.json();
+                } catch (e) {}
+
+                if (!data) {
+                    const q = `${t.title || ''} ${t.artist || ''}`.trim();
+                    const searchParams = new URLSearchParams({ q });
+                    const r = await fetch(`https://lrclib.net/api/search?${searchParams.toString()}`);
+                    if (r.ok) {
+                        const arr = await r.json();
+                        if (Array.isArray(arr) && arr.length) {
+                            const withSynced = arr.find(x => (x.syncedLyrics || '').trim());
+                            data = withSynced || arr[0];
+                        }
+                    }
+                }
+
+                if (seq !== LYRICS_FETCH_SEQ) return;
+
+                if (!data) throw new Error('Текст не найден');
+
+                LYRICS_FETCHED_ID = t.id;
+
+                const synced = (data.syncedLyrics || '').trim();
+                const plain = (data.plainLyrics || '').trim();
+
+                if (synced) {
+                    LYRICS_DATA = parseLRC(synced, (t.dur || 0) / 1000, true);
+                } else if (plain) {
+                    LYRICS_DATA = parseLRC(plain, (t.dur || 0) / 1000, false);
+                } else {
+                    throw new Error('Пустой текст');
+                }
+
+                renderLyrics();
+
+                if (LYRICS_OPEN) {
+                    syncLyricsNow(true);
+                    startLyricsLoop();
+                }
+            } catch (e) {
+                if (seq !== LYRICS_FETCH_SEQ) return;
+                LYRICS_DATA = [];
+                container.innerHTML = `
+                    <div class="lyrics-loading">
+                        Текст не найден или недоступен<br>
+                        <small style="opacity:.7">${escapeHtml(e.message || 'Ошибка')}</small>
+                    </div>
+                `;
+            }
+        }
+
+        function escapeHtml(s) {
+            return String(s).replace(/[&<>"']/g, m => ({
+                '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+            }[m]));
+        }
+
+        /* ================= ЖЕСТЫ ОТКРЫТИЯ/ЗАКРЫТИЯ ================= */
+
+        function bindLyricsGestures() {
+            const dock = $('#dock');
+            const modal = $('#mLyrics');
+            const sheet = $('#lyricsSheet');
+            const container = $('#lyricsContainer');
+            const handle = $('#lyricsHandle');
+
+            if (!dock || !modal || !sheet || !container) return;
+
+            let dockDrag = null;
+            let sheetDrag = null;
+
+            dock.addEventListener('touchstart', e => {
+                if (e.touches.length !== 1 || LYRICS_OPEN) return;
+
+                const target = e.target;
+                if (target && target.closest && target.closest('button, a, input, .row, #controls, .vol, .d-top a')) {
+                    return;
+                }
+
+                const rect = dock.getBoundingClientRect();
+                const y = e.touches[0].clientY;
+                const x = e.touches[0].clientX;
+
+                const inTopZone = (y - rect.top <= Math.min(125, rect.height * 0.45)) ||
+                    !!(target.closest && (target.closest('.d-info') || target.closest('#lyricsHandle')));
+
+                if (!inTopZone) return;
+
+                dockDrag = {
+                    x,
+                    y,
+                    t: nowMs(),
+                    decided: false,
+                    dragging: false,
+                    axis: null
+                };
+            }, { passive: true });
+
+            dock.addEventListener('touchmove', e => {
+                if (!dockDrag || e.touches.length !== 1) return;
+
+                const x = e.touches[0].clientX;
+                const y = e.touches[0].clientY;
+                const dx = x - dockDrag.x;
+                const dy = y - dockDrag.y;
+
+                if (!dockDrag.decided) {
+                    if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
+
+                    dockDrag.decided = true;
+                    if (Math.abs(dy) > Math.abs(dx) * 1.15) {
+                        dockDrag.axis = 'y';
+                    } else {
+                        dockDrag = null;
+                        return;
+                    }
+                }
+
+                if (dockDrag.axis === 'y') {
+                    if (dy < 0) {
+                        e.preventDefault();
+
+                        if (!dockDrag.dragging) {
+                            dockDrag.dragging = true;
+                            LAST_DOCK_DRAG_AT = nowMs();
+                            modal.hidden = false;
+                            modal.classList.add('dragging');
+                            sheet.classList.add('dragging');
+                            modal.style.opacity = '1';
+                            modal.style.pointerEvents = 'auto';
+                            LYRICS_OPEN = true;
+
+                            const t = QUEUE[IDX];
+                            if (t && LYRICS_FETCHED_ID !== t.id) {
+                                fetchAndShowLyrics(true);
+                            }
+                        }
+
+                        const h = window.innerHeight || 800;
+                        const translateY = Math.max(0, h + dy);
+                        sheet.style.transform = `translate3d(0, ${translateY}px, 0)`;
+                    } else {
+                        e.preventDefault();
+                    }
+                }
+            }, { passive: false });
+
+            const endDockDrag = e => {
+                if (!dockDrag) return;
+
+                const d = dockDrag;
+                dockDrag = null;
+                LAST_DOCK_DRAG_AT = nowMs();
+
+                if (!d.dragging) return;
+
+                const touch = e.changedTouches && e.changedTouches[0];
+                const endY = touch ? touch.clientY : d.y;
+                const dy = endY - d.y;
+                const dt = Math.max(1, nowMs() - d.t);
+                const vy = dy / dt;
+
+                sheet.classList.remove('dragging');
+                sheet.style.transform = '';
+                modal.style.opacity = '';
+                modal.style.pointerEvents = '';
+
+                const h = window.innerHeight || 800;
+                const shouldOpen = dy < -Math.min(85, h * 0.11) || vy < -0.32;
+
+                if (shouldOpen) {
+                    modal.classList.remove('dragging');
+                    modal.classList.add('open');
+                    if (!(history.state && history.state.scwLyrics)) {
+                        try { history.pushState({ scwLyrics: true }, ''); } catch (err) {}
+                    }
+                    const t = QUEUE[IDX];
+                    if (t && LYRICS_FETCHED_ID !== t.id) {
+                        fetchAndShowLyrics(true);
+                    } else {
+                        syncLyricsNow(true);
+                        startLyricsLoop();
+                    }
+                } else {
+                    LYRICS_OPEN = false;
+                    modal.classList.remove('open', 'dragging');
+                    stopLyricsLoop();
+                    setTimeout(() => {
+                        if (!LYRICS_OPEN) modal.hidden = true;
+                    }, 330);
+                }
+            };
+
+            dock.addEventListener('touchend', endDockDrag, { passive: true });
+            dock.addEventListener('touchcancel', endDockDrag, { passive: true });
+
+            if (handle) {
+                handle.addEventListener('click', e => {
+                    e.preventDefault();
+                    if (nowMs() - LAST_DOCK_DRAG_AT < 380) return;
+                    openLyricsForCurrent();
+                });
+            }
+
+            sheet.addEventListener('touchstart', e => {
+                if (!LYRICS_OPEN || e.touches.length !== 1) return;
+                if (e.target.closest && e.target.closest('button')) return;
+                if (container.scrollTop > 2) return;
+
+                sheetDrag = {
+                    x: e.touches[0].clientX,
+                    y: e.touches[0].clientY,
+                    t: nowMs(),
+                    dragging: false
+                };
+            }, { passive: true });
+
+            sheet.addEventListener('touchmove', e => {
+                if (!sheetDrag || e.touches.length !== 1 || !LYRICS_OPEN) return;
+                if (container.scrollTop > 2) {
+                    sheetDrag = null;
+                    return;
+                }
+
+                const dx = e.touches[0].clientX - sheetDrag.x;
+                const dy = e.touches[0].clientY - sheetDrag.y;
+
+                if (!sheetDrag.dragging && Math.abs(dy) > 8 && Math.abs(dy) > Math.abs(dx) * 1.2) {
+                    if (dy > 0) {
+                        sheetDrag.dragging = true;
+                        sheet.classList.add('dragging');
+                    } else {
+                        sheetDrag = null;
+                        return;
+                    }
+                }
+
+                if (sheetDrag.dragging) {
+                    e.preventDefault();
+                    sheet.style.transform = `translate3d(0, ${Math.max(0, dy)}px, 0)`;
+                }
+            }, { passive: false });
+
+            const endSheetDrag = e => {
+                if (!sheetDrag) return;
+
+                const d = sheetDrag;
+                sheetDrag = null;
+                if (!d.dragging) return;
+
+                const touch = e.changedTouches && e.changedTouches[0];
+                const endY = touch ? touch.clientY : d.y;
+                const dy = endY - d.y;
+                const dt = Math.max(1, nowMs() - d.t);
+                const vy = dy / dt;
+
+                sheet.classList.remove('dragging');
+                sheet.style.transform = '';
+
+                const shouldClose = dy > 85 || vy > 0.32;
+                if (shouldClose) {
+                    closeLyricsSheet(false);
+                }
+            };
+
+            sheet.addEventListener('touchend', endSheetDrag, { passive: true });
+            sheet.addEventListener('touchcancel', endSheetDrag, { passive: true });
+
+            modal.addEventListener('click', e => {
+                if (e.target === modal) closeLyricsSheet(false);
+            });
+        }
+
+        function bindEvents() {
+            $('#bSet').innerHTML = ic('gear');
+            $('#bQ').innerHTML = ic('list');
+            $('#bSearch').innerHTML = ic('search');
+            $('#bClose').innerHTML = ic('close');
+            $('#bSearchClose').innerHTML = ic('close');
+            $('#bPlay').innerHTML = ic('play');
+            $('#bPrev').innerHTML = ic('prev');
+            $('#bNext').innerHTML = ic('next');
+            $('#bMute').innerHTML = ic('vol');
+            $('#bLike').innerHTML = ic('heart');
+            $('#bLyricsClose').innerHTML = ic('close');
+            $('#scLink').innerHTML = ic('ext');
+            $('.o-play').innerHTML = ic('play');
+
+            $('#orb').onclick = () => buildWave();
+            $('#bSet').onclick = openSettings;
+            $('#bClose').onclick = closeSettings;
+            $('#mSet').onclick = e => { if (e.target.id === 'mSet') closeSettings(); };
+            $('#bQ').onclick = () => { $('#queue').hidden = !$('#queue').hidden; };
+            $('#bWave').onclick = () => { if (!BUSY) buildWave(); };
+
+            $('#bSearch').onclick = openSearch;
+            $('#bSearchClose').onclick = closeSearch;
+            $('#mSearch').onclick = e => { if (e.target.id === 'mSearch') closeSearch(); };
+            $('#searchInput').addEventListener('input', e => {
+                clearTimeout(searchTimer);
+                const q = e.target.value;
+                searchTimer = setTimeout(() => doSearch(q), 400);
+            });
+            $('#searchInput').addEventListener('keydown', e => {
+                if (e.key === 'Enter') {
+                    clearTimeout(searchTimer);
+                    e.preventDefault();
+                    doSearch(e.target.value);
+                    e.target.blur();
+                }
+            });
+
+            $$('#tabs button').forEach(b => {
+                b.onclick = () => {
+                    const tab = b.dataset.tab;
+                    $$('#tabs button').forEach(x => x.classList.toggle('on', x === b));
+                    moveInd(b);
+                    $$('.pane').forEach(p => p.hidden = p.dataset.pane !== tab);
+                };
+            });
+
+            $('#bPlay').onclick = () => {
+                if (!WIDGET) return;
+                if (PLAYING) WIDGET.pause(); else WIDGET.play();
+            };
+            $('#bNext').onclick = nextTrack;
+            $('#bPrev').onclick = prevTrack;
+            $('#bLike').onclick = toggleLike;
+            $('#scLink').addEventListener('click', e => {
+                e.preventDefault();
+                openExternal($('#scLink').dataset.href || $('#scLink').getAttribute('href'));
+            });
+            $('#bMute').onclick = () => {
+                if (!WIDGET) return;
+                const vol = +$('#vol').value;
+                if (vol > 0) {
+                    $('#vol').dataset.last = vol;
+                    WIDGET.setVolume(0);
+                    $('#vol').value = 0;
+                    $('#vol').style.setProperty('--p', '0%');
+                    $('#bMute').innerHTML = ic('mute');
+                } else {
+                    const v = +($('#vol').dataset.last || PREFS.volume || 80);
+                    WIDGET.setVolume(v);
+                    $('#vol').value = v;
+                    $('#vol').style.setProperty('--p', v + '%');
+                    $('#bMute').innerHTML = ic('vol');
+                }
+            };
+
+            const seek = $('#seek');
+            seek.addEventListener('input', () => {
+                SEEKING = true;
+                seek.style.setProperty('--p', (seek.value / 10) + '%');
+            });
+            seek.addEventListener('change', () => {
+                if (!WIDGET) { SEEKING = false; return; }
+                const t = QUEUE[IDX];
+                if (!t || !t.dur) { SEEKING = false; return; }
+                const pos = Math.round((+seek.value / 1000) * t.dur);
+                WIDGET.seekTo(pos);
+                setAudioAnchor(pos / 1000);
+                setTimeout(() => {
+                    SEEKING = false;
+                    if (LYRICS_OPEN) syncLyricsNow(true);
+                }, 350);
+            });
+
+            const vol = $('#vol');
+            vol.value = PREFS.volume;
+            vol.style.setProperty('--p', PREFS.volume + '%');
+            vol.addEventListener('input', () => {
+                const v = +vol.value;
+                vol.style.setProperty('--p', v + '%');
+                if (WIDGET) WIDGET.setVolume(v);
+                PREFS.volume = v;
+                savePrefs();
+                $('#bMute').innerHTML = v === 0 ? ic('mute') : ic('vol');
+            });
+
+            $$('.chip[data-bg]').forEach(b => {
+                b.onclick = () => {
+                    PREFS.bg = b.dataset.bg;
+                    savePrefs();
+                    applyPrefs();
+                    syncSettingsUI();
+                };
+            });
+
+            $('#bPick').onclick = () => $('#fileBg').click();
+            $('#fileBg').onchange = e => {
+                const f = e.target.files[0];
+                if (!f) return;
+                if (f.size > 4 * 1024 * 1024) {
+                    toast('Картинка слишком большая (макс. 4 МБ)', true);
+                    return;
+                }
+                const r = new FileReader();
+                r.onload = () => {
+                    CUSTOM_BG = r.result;
+                    store.set('customBg', CUSTOM_BG);
+                    PREFS.bg = 'custom';
+                    savePrefs();
+                    applyPrefs();
+                    syncSettingsUI();
+                    toast('Фон установлен');
+                };
+                r.readAsDataURL(f);
+            };
+
+            $('#bBgDel').onclick = () => {
+                CUSTOM_BG = '';
+                store.del('customBg');
+                if (PREFS.bg === 'custom') PREFS.bg = 'cover';
+                savePrefs();
+                applyPrefs();
+                syncSettingsUI();
+            };
+
+            $$('.chip[data-viz]').forEach(b => {
+                b.onclick = () => {
+                    PREFS.viz = b.dataset.viz;
+                    savePrefs();
+                    applyPrefs();
+                    syncSettingsUI();
+                };
+            });
+
+            bindSlider('#rDim', v => { PREFS.dim = v; }, '#vDim', '%');
+            bindSlider('#rBgb', v => { PREFS.bgb = v; }, '#vBgb', ' px');
+            bindSlider('#rGlass', v => { PREFS.glass = v; }, '#vGlass', ' px');
+            bindSlider('#rSat', v => { PREFS.sat = v; }, '#vSat', '%');
+            bindSlider('#rSpec', v => { PREFS.spec = v; }, '#vSpec', '%');
+            bindSlider('#rPan', v => { PREFS.pan = v; }, '#vPan', '%');
+
+            $('#cGlassOff').onchange = e => {
+                PREFS.glassOff = e.target.checked;
+                applyPrefs();
+                savePrefs();
+            };
+
+            $('#bLogin').onclick = doLogin;
+            $('#bLogout').onclick = doLogout;
+            $('#bUser').onclick = connectByProfile;
+
+            $('#bLyricsClose').onclick = () => closeLyricsSheet(false);
+
+            bindLyricsGestures();
+        }
+
+        async function init() {
+            try {
+                if (typeof bridge.getInsets === 'function') applyInsets(bridge.getInsets());
+            } catch (e) {}
+            applyPrefs();
+            updateHero();
+            bindEvents();
+            updateAccountUI();
+            await checkLoginAfterReload();
+            if (CFG.client_id && (CFG.token || CFG.user)) {
+                try { await scMe(); } catch (e) { console.log('auth check:', e.message); }
+            }
+        }
+
+        init();
+    </script>
+</body>
+</html>
