@@ -271,6 +271,65 @@ test("audio proxy without Range returns 200 with Accept-Ranges", async () => {
   assert.equal((await response.arrayBuffer()).byteLength, 100);
 });
 
+test("a temporary 503 from SoundCloud track metadata is retried once", async () => {
+  const worker = await loadWorker();
+  const fakeFetch = installSoundCloud();
+  let metadataCalls = 0;
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(typeof input === "string" ? input : input.url);
+    if (url.hostname === "api-v2.soundcloud.com" && url.pathname === "/tracks/" + TRACK_ID) {
+      metadataCalls += 1;
+      if (metadataCalls === 1) return new Response("temporary upstream failure", { status: 503 });
+    }
+    return fakeFetch(input, init);
+  };
+  const env = { ASSETS: fakeAssets() };
+  const response = await worker.fetch(new Request(`${BASE}/api/stream/${TRACK_ID}?client_id=${VALID_ID}`), env);
+  assert.equal(response.status, 200);
+  assert.equal(metadataCalls, 2);
+});
+
+test("a temporary 503 from the audio CDN refreshes the stream URL and retries", async () => {
+  const worker = await loadWorker();
+  const fakeFetch = installSoundCloud();
+  let cdnCalls = 0;
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(typeof input === "string" ? input : input.url);
+    if (url.hostname === "cf-media.sndcdn.com") {
+      cdnCalls += 1;
+      if (cdnCalls === 1) return new Response("temporary CDN failure", { status: 503 });
+    }
+    return fakeFetch(input, init);
+  };
+  const env = { ASSETS: fakeAssets() };
+  const response = await worker.fetch(new Request(`${BASE}/api/stream/${TRACK_ID}?client_id=${VALID_ID}`), env);
+  assert.equal(response.status, 200);
+  assert.equal(cdnCalls, 2);
+});
+
+test("a direct progressive redirect is resolved to the final SoundCloud CDN URL", async () => {
+  const worker = await loadWorker();
+  const fakeFetch = installSoundCloud();
+  const calls = [];
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(typeof input === "string" ? input : input.url);
+    calls.push(url.toString());
+    if (url.hostname === "api-v2.soundcloud.com" && url.pathname === "/media/progressive") {
+      const response = new Response(AUDIO_BYTES, {
+        status: 200,
+        headers: { "Content-Type": "audio/mpeg", "Content-Length": String(AUDIO_BYTES.length) }
+      });
+      Object.defineProperty(response, "url", { value: "https://cf-media.sndcdn.com/audio.mp3?sig=redirect" });
+      return response;
+    }
+    return fakeFetch(input, init);
+  };
+  const env = { ASSETS: fakeAssets() };
+  const response = await worker.fetch(new Request(`${BASE}/api/stream/${TRACK_ID}?client_id=${VALID_ID}`), env);
+  assert.equal(response.status, 200);
+  assert.ok(calls.some(url => url.startsWith("https://cf-media.sndcdn.com/audio.mp3?sig=redirect")));
+});
+
 test("audio proxy returns 503 JSON when the CDN fails", async () => {
   const worker = await loadWorker();
   installSoundCloud({ cdnMode: "fail" });
