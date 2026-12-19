@@ -154,8 +154,8 @@ async function discoverClientId() {
   const direct = html.match(CLIENT_ID_PATTERN);
   if (direct) return direct[1];
 
-  const scriptSources = [...html.matchAll(/<script\\b[^>]*\\bsrc\\s*=\\s*(?:"([^"]+)"|'([^']+)'|([^\\s>]+))/gi)]
-    .map(match => match[1] || match[2] || match[3])
+  const scriptSources = [...html.matchAll(/<script[^>]*src=["']([^"']+)["'][^>]*>/gi)]
+    .map(match => match[1])
     .filter(Boolean);
 
   const assets = scriptSources.flatMap(source => {
@@ -163,7 +163,7 @@ async function discoverClientId() {
       const url = new URL(source, SOUNDCLOUD_HOME);
       const isSoundCloudAsset = url.protocol === "https:" &&
         (url.hostname === "a-v2.sndcdn.com" || url.hostname.endsWith(".sndcdn.com")) &&
-        /\\/assets\\/.+\\.js$/i.test(url.pathname);
+        url.pathname.includes("/assets/") && url.pathname.toLowerCase().endsWith(".js");
       return isSoundCloudAsset ? [url.toString()] : [];
     } catch (_) {
       return [];
