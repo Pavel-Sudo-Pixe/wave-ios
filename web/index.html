@@ -3984,18 +3984,47 @@
             });
 
             $('#bPlay').onclick = () => {
-                if (!WIDGET) {
-                    if (IDX >= 0 && QUEUE[IDX]) playCurrent(0);
+                const t = QUEUE[IDX];
+                if (!t) return;
+                if (PLAYING && WIDGET) {
+                    WIDGET.pause();
                     return;
                 }
-                if (PLAYING) {
-                    WIDGET.pause();
-                } else {
-                    // Call play directly inside the user's tap. This is important
-                    // for Telegram/iOS webviews that reject delayed autoplay.
-                    WANT_PLAY = true;
-                    WIDGET.setVolume(PREFS.volume);
-                    WIDGET.play();
+
+                // A tap retries loading the selected URL, not just play() on a
+                // possibly empty/failed SoundCloud iframe. load() is invoked
+                // synchronously in this click handler for embedded webviews.
+                if (!WIDGET) {
+                    playCurrent(0);
+                    return;
+                }
+
+                const token = ++LOAD_TOKEN;
+                STARTED = false;
+                WANT_PLAY = true;
+                clearTimeout(WATCHDOG);
+                updateNow();
+                showPlayer();
+                try {
+                    WIDGET.load(t.url, {
+                        auto_play: true,
+                        show_teaser: false,
+                        callback: () => {
+                            if (token !== LOAD_TOKEN) return;
+                            WIDGET.setVolume(PREFS.volume);
+                            WIDGET.play();
+                            syncMedia();
+                        }
+                    });
+                    $('#bPlay').innerHTML = ic('pause');
+                    WATCHDOG = setTimeout(() => {
+                        if (token !== LOAD_TOKEN || STARTED) return;
+                        $('#bPlay').innerHTML = ic('play');
+                        toast('SoundCloud не запустил этот трек во встроенном окне. Открой его по ссылке SoundCloud.', true);
+                    }, 10000);
+                } catch (e) {
+                    $('#bPlay').innerHTML = ic('play');
+                    toast('Ошибка запуска плеера: ' + (e.message || e), true);
                 }
             };
             $('#bNext').onclick = nextTrack;
