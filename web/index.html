@@ -2216,8 +2216,19 @@
             const { id, pr } = bridgeCall(45000);
             bridge.fetchClientId(id);
             return pr.then(data => {
-                const res = JSON.parse(data.body);
-                if (!res.client_id) throw new Error('client_id не найден');
+                const raw = String(data && data.body ? data.body : '').trim();
+                if (!data || data.status < 200 || data.status >= 300) {
+                    throw new Error('Не удалось получить доступ к SoundCloud API (HTTP ' + (data ? data.status : 0) + '). Проверь публикацию Worker и endpoint /api/client-id.');
+                }
+                let res;
+                try {
+                    res = JSON.parse(raw);
+                } catch {
+                    throw new Error(raw
+                        ? 'SoundCloud вернул ответ не в формате JSON. Попробуй позже.'
+                        : 'Worker вернул пустой ответ от /api/client-id. Вероятно, опубликована не последняя версия SCWave.');
+                }
+                if (!res.client_id) throw new Error(res.error || 'SoundCloud client_id не найден.');
                 CFG.client_id = res.client_id;
                 store.set('cfg', CFG);
                 return res.client_id;
@@ -2225,9 +2236,7 @@
         }
 
         function fetchToken() {
-            const { id, pr } = bridgeCall(10000);
-            bridge.getToken(id);
-            return pr.then(data => JSON.parse(data.body));
+            return Promise.reject(new Error('Вход в личный аккаунт SoundCloud пока не подключён в веб-версии.'));
         }
 
         async function scMe() {
@@ -2916,24 +2925,7 @@
             LOGIN_CHECKED = true;
             if (!localStorage.getItem('loginPending')) return;
             localStorage.removeItem('loginPending');
-            try {
-                const tok = (await fetchToken()).token;
-                if (!tok) {
-                    toast('Вход не завершён', true);
-                    return;
-                }
-                const cid = await ensureClientId();
-                CFG.client_id = cid;
-                CFG.token = tok;
-                const me = await scMe();
-                CFG.name = me.username || '';
-                store.set('cfg', CFG);
-                updateHero();
-                updateAccountUI();
-                toast('Вход выполнен: ' + CFG.name);
-            } catch (e) {
-                toast('Ошибка входа: ' + e.message, true);
-            }
+            toast('Вход через старую cookie-авторизацию недоступен в веб-версии. Подключи публичный профиль по ссылке.', true);
         }
 
         async function connectByProfile() {
@@ -2979,8 +2971,7 @@
         }
 
         function doLogin() {
-            localStorage.setItem('loginPending', '1');
-            bridge.startLogin();
+            toast('Вход в личный аккаунт SoundCloud пока не подключён. Для публичной музыки войти не требуется; профиль можно добавить по ссылке.', true);
         }
 
         function doLogout() {
