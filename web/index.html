@@ -2760,7 +2760,24 @@
                 document.body.classList.remove('playing');
                 setVizCapture(false);
                 syncMedia();
-                toast('SoundCloud не отдал аудио для этого трека (код ' + code + '). Попробуй следующий трек.', true);
+                const track = QUEUE[IDX];
+                const clientId = CFG.client_id;
+                const statusURL = track && clientId
+                    ? '/api/stream-status/' + encodeURIComponent(track.id) + '?client_id=' + encodeURIComponent(clientId)
+                    : '';
+                if (statusURL) {
+                    fetch(statusURL).then(r => r.json()).then(info => {
+                        const detail = info && (info.error || info.stage === 'audio_stream'
+                            ? (info.error || ('HTTP ' + info.status + ', ' + (info.content_type || 'тип неизвестен')))
+                            : '');
+                        toast(detail
+                            ? 'Не удалось получить звук: ' + detail
+                            : 'Поток доступен, но браузер Telegram не воспроизводит его. Попробуй открыть в Safari.',
+                            true);
+                    }).catch(() => toast('Ошибка аудиопотока (код ' + code + ').', true));
+                } else {
+                    toast('Ошибка аудиопотока (код ' + code + ').', true);
+                }
             });
         }
 
