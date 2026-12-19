@@ -2830,13 +2830,16 @@
                 setVizCapture(false);
                 syncMedia();
                 if (AUDIO_EL.dataset.streamMode === 'hls') {
-                    // Do not leave a failed native-HLS source selected: the next
-                    // explicit Play tap must be able to retry with progressive audio.
-                    if (HLS_TRACK_ID) HLS_FAILED_IDS.add(HLS_TRACK_ID);
+                    // On iOS Telegram starts with native HLS. If that path fails,
+                    // make one automatic progressive attempt instead of stopping
+                    // after the first error. Mark HLS failed to prevent a retry loop.
+                    const failedTrackId = HLS_TRACK_ID || (QUEUE[IDX] && String(QUEUE[IDX].id));
+                    if (failedTrackId) HLS_FAILED_IDS.add(String(failedTrackId));
                     clearHlsPlayback();
                     AUDIO_EL.dataset.streamMode = 'progressive';
-                    WANT_PLAY = false;
-                    toast('HLS-поток не запустился. Нажми Play, чтобы попробовать другой формат.', true);
+                    WANT_PLAY = true;
+                    toast('HLS недоступен. Пробую обычный аудиопоток…');
+                    playCurrent();
                     return;
                 }
                 const track = QUEUE[IDX];
