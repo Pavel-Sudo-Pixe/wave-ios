@@ -1,47 +1,52 @@
 # SCWave
 
-SCWave содержит нативный iOS-проект и веб-версию. Веб-версия открывается по ссылке, устанавливается на главный экран телефона и может быть запущена как Telegram Mini App.
+SCWave web player, PWA installation shell, and Cloudflare Worker backend.
 
-## Веб-версия
+## Cloudflare Worker
 
-Файлы сайта находятся в каталоге `web/`; функции Cloudflare Pages находятся в корневом каталоге `functions/`. Cloudflare Pages Functions в `functions/` проксируют SoundCloud API и находят публичный client ID.
+This repository is the one connected to Cloudflare: `Pavel-Sudo-Pixe/wave-ios`.
 
-### Публикация через Cloudflare Pages
+The Worker is configured by `wrangler.jsonc`:
+- Worker name: `wave-ios`
+- Worker entry point: `worker/index.js`
+- Static web app directory: `web/`
+- SoundCloud API proxy: `/api/*`
+- SoundCloud public client ID endpoint: `/api/client-id`
 
-1. Войти в Cloudflare и открыть **Workers & Pages → Create application → Pages → Connect to Git**.
-2. Подключить GitHub и выбрать `Pavel-Sudo-Pixe/SCWave-IOS`.
-3. Выбрать production branch `web-pwa`.
-4. Build command оставить пустой; Build output directory указать `web`. Каталог `functions/` остаётся в корне репозитория и используется Pages Functions. Root directory оставить корневым.
-5. Запустить deploy. Cloudflare Pages должен опубликовать статические файлы и функции из `functions/`.
-6. После публикации открыть HTTPS-адрес проекта вида `https://<project>.pages.dev`.
+### Cloudflare Builds settings
 
-Для базовой веб-сборки секреты и токены Cloudflare не нужны. Не добавляй пароли, bot token или приватные ключи в файлы репозитория.
+Open Cloudflare → Workers & Pages → `wave-ios` → Settings → Builds.
 
-### Установка на iPhone
+Use these values:
 
-1. Открыть опубликованный адрес в **Safari**.
-2. Нажать **Поделиться → На экран Домой**.
-3. Подтвердить добавление и запускать SCWave с новой иконки.
+| Setting | Value |
+|---|---|
+| Git repository | `Pavel-Sudo-Pixe/wave-ios` |
+| Production branch | `main` |
+| Root directory | repository root / blank |
+| Build command | leave empty |
+| Deploy command | `npm run deploy` |
 
-На Android открыть сайт в Chrome и выбрать **Установить приложение** или **Добавить на главный экран**.
+Save and trigger a new deployment. The deployment command runs Wrangler, which reads `wrangler.jsonc` and uploads both the Worker and static assets from `web/`.
 
-### Telegram Mini App
+The production address remains `https://wave-ios.gorkusinpavel.workers.dev`.
 
-Используй тот же HTTPS-адрес в настройках своего бота через [@BotFather](https://t.me/BotFather). Подробная последовательность: [TELEGRAM.md](./TELEGRAM.md). Отдельный сервер Telegram-бота для открытия плеера не нужен.
+## iPhone installation
 
-## Ограничения веб-версии
+1. Open the Worker URL in Safari.
+2. Tap Share → Add to Home Screen.
+3. Confirm. Launch SCWave using the new home-screen icon.
 
-- Запросы идут через Cloudflare Pages Functions. Получение client ID основано на публичных веб-ресурсах SoundCloud; если SoundCloud изменит их формат или ограничит доступ, endpoint потребуется обновить.
-- Старый вход по cookie `oauth_token` нельзя перенести в браузер: страница на другом домене не имеет доступа к cookie SoundCloud. Веб-версия ориентирована на публичный поиск и публичные профили. Кнопка cookie-входа показывает пояснение; ссылку на публичный профиль можно подключить в настройках.
-- Полная авторизация SoundCloud и действия от имени аккаунта не реализованы. Для них потребуется поддерживаемый OAuth flow с зарегистрированным приложением и разрешённым redirect URL.
-- Media Session добавляет доступные браузеру сведения о треке и кнопки управления. Но Safari/iOS и Telegram могут приостанавливать SoundCloud iframe после блокировки экрана или сворачивания приложения. Фоновое воспроизведение не гарантируется, особенно внутри Telegram.
-- Service worker кэширует только оболочку приложения. Для поиска и потокового воспроизведения нужна сеть.
-- Деплой Cloudflare и проверка на реальных iPhone/Android здесь не выполнялись. После публикации нужно проверить поиск, запуск треков, переключение, подключение профиля и блокировку экрана.
+On Android, open it in Chrome and choose Install app / Add to Home screen.
 
-## Нативный iOS-проект
+## Telegram Mini App
 
-Исходники Swift и проект Xcode сохранены в `SCWave.xcodeproj` и `SCWave-iOS/`. Нативная сборка Xcode в этом окружении не запускалась.
+After confirming the site works, assign this same HTTPS URL to a Telegram bot through [@BotFather](https://t.me/BotFather). See [TELEGRAM.md](./TELEGRAM.md).
 
-## Источник интерфейса
+## Known limitations
 
-Оригинальная Android-страница находится в `SCWave-iOS/WebPlayer/index.html`. Веб-копия в корне дополнена PWA/Telegram-интеграцией; исходную копию для нативного iOS-проекта она не меняет.
+- SoundCloud API requests are proxied by the Worker. Public SoundCloud client ID discovery reads SoundCloud public frontend assets and can break if their website changes.
+- The former Android/iOS cookie login based on `oauth_token` is not available in a normal web page. The web version currently supports public tracks and public profile links; it does not yet provide full personal-account OAuth.
+- Media Session can expose track details and playback buttons, but iOS Safari or Telegram may suspend playback from the embedded SoundCloud player when the app is backgrounded or the screen is locked. Background playback is not guaranteed.
+- Search and streaming need an internet connection. The service worker caches only the application shell.
+- Cloudflare deployment, SoundCloud playback, and iPhone background behavior still need real-device verification.
