@@ -13,7 +13,7 @@
     <link rel="apple-touch-icon" href="./icon.svg">
     <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
     <script src="./web-bridge.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.18/dist/hls.min.js"></script>
+    
     <title>SCWave — Моя волна</title>
     <style>
         * {
@@ -2034,6 +2034,26 @@
         let AUDIO_EL = null;
         let HLS_INSTANCE = null;
         let HLS_TRACK_ID = null;
+        let hlsLibraryPromise = null;
+
+        function ensureHlsLibrary() {
+            if (window.Hls) return Promise.resolve(window.Hls);
+            if (hlsLibraryPromise) return hlsLibraryPromise;
+            hlsLibraryPromise = new Promise((resolve, reject) => {
+                const script = document.createElement('script');
+                script.src = 'https://cdn.jsdelivr.net/npm/hls.js@1.5.18/dist/hls.min.js';
+                script.async = true;
+                script.onload = () => window.Hls
+                    ? resolve(window.Hls)
+                    : reject(new Error('HLS library did not initialize'));
+                script.onerror = () => reject(new Error('Не удалось загрузить HLS-модуль'));
+                document.head.appendChild(script);
+            }).catch(error => {
+                hlsLibraryPromise = null;
+                throw error;
+            });
+            return hlsLibraryPromise;
+        }
         // Track ids whose native HLS source failed on iOS. Those tracks use the
         // progressive stream on the next tap; otherwise iOS would retry HLS forever.
         const HLS_FAILED_IDS = new Set();
@@ -2180,7 +2200,7 @@
             cb(data);
         };
 
-        function bridgeCall(timeout = 30000) {
+        function bridgeCall(timeout = 12000) {
             const id = nid('b');
             const pr = new Promise((resolve, reject) => {
                 const timer = setTimeout(() => {
@@ -2208,28 +2228,35 @@
             });
         }
 
+        let clientIdPromise = null;
         function ensureClientId() {
             if (CFG.client_id) return Promise.resolve(CFG.client_id);
-            const { id, pr } = bridgeCall(45000);
+            if (clientIdPromise) return clientIdPromise;
+
+            const { id, pr } = bridgeCall(12000);
             bridge.fetchClientId(id);
-            return pr.then(data => {
+            clientIdPromise = pr.then(data => {
                 const raw = String(data && data.body ? data.body : '').trim();
                 if (!data || data.status < 200 || data.status >= 300) {
-                    throw new Error('Не удалось получить доступ к SoundCloud API (HTTP ' + (data ? data.status : 0) + '). Проверь публикацию Worker и endpoint /api/client-id.');
+                    const detail = raw ? ' ' + raw.slice(0, 180) : '';
+                    throw new Error('SoundCloud API недоступен (HTTP ' + (data ? data.status : 0) + ').' + detail);
                 }
                 let res;
                 try {
                     res = JSON.parse(raw);
                 } catch {
                     throw new Error(raw
-                        ? 'SoundCloud вернул ответ не в формате JSON. Попробуй позже.'
-                        : 'Worker вернул пустой ответ от /api/client-id. Вероятно, опубликована не последняя версия SCWave.');
+                        ? 'SoundCloud вернул ответ не в формате JSON.'
+                        : 'Worker вернул пустой ответ от /api/client-id.');
                 }
-                if (!res.client_id) throw new Error(res.error || 'SoundCloud client_id не найден.');
+                if (!res.client_id) throw new Error(res.message || res.error || 'SoundCloud client_id не найден.');
                 CFG.client_id = res.client_id;
                 store.set('cfg', CFG);
                 return res.client_id;
+            }).finally(() => {
+                clientIdPromise = null;
             });
+            return clientIdPromise;
         }
 
         function fetchToken() {
@@ -2833,7 +2860,7 @@
             }).catch(() => toast('Не удалось проверить аудиопоток (код ' + code + ').', true));
         }
 
-        function startHlsFallback(track, token, code) {
+        async function startHlsFallback(track, token, code) {
             if (!track || token !== LOAD_TOKEN) return;
             if (!CFG.client_id) {
                 showStreamFailure(track, code);
@@ -2860,13 +2887,14 @@
                 });
             };
 
-            if (window.Hls && window.Hls.isSupported()) {
+            const hlsLibrary = window.Hls || await ensureHlsLibrary().catch(() => null);
+            if (hlsLibrary && hlsLibrary.isSupported()) {
                 clearHlsPlayback();
                 AUDIO_EL.pause();
                 AUDIO_EL.removeAttribute('src');
                 AUDIO_EL.load();
                 HLS_TRACK_ID = String(track.id);
-                const hls = new window.Hls({
+                const hls = new hlsLibrary({
                     enableWorker: true,
                     lowLatencyMode: false,
                     backBufferLength: 45,
@@ -2879,13 +2907,13 @@
                     fragLoadingRetryDelay: 1000
                 });
                 HLS_INSTANCE = hls;
-                hls.on(window.Hls.Events.MEDIA_ATTACHED, () => {
+                hls.on(hlsLibrary.Events.MEDIA_ATTACHED, () => {
                     if (HLS_INSTANCE === hls) hls.loadSource(source);
                 });
-                hls.on(window.Hls.Events.MANIFEST_PARSED, () => {
+                hls.on(hlsLibrary.Events.MANIFEST_PARSED, () => {
                     if (HLS_INSTANCE === hls) tryPlayback();
                 });
-                hls.on(window.Hls.Events.ERROR, (event, data) => {
+                hls.on(hlsLibrary.Events.ERROR, (event, data) => {
                     if (!data || !data.fatal || HLS_INSTANCE !== hls) return;
                     const response = data.response || {};
                     const status = Number(response.code) || 0;
