@@ -117,6 +117,148 @@ async function proxySoundCloud(request) {
   }
 }
 
+async function handleTrackStream(request, trackId) {
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    return jsonResponse({ error: "Method not allowed" }, 405, { Allow: "GET, HEAD" });
+  }
+  if (!/^\d+$/.test(trackId)) {
+    return jsonResponse({ error: "Invalid SoundCloud track id" }, 400);
+  }
+
+  const incoming = new URL(request.url);
+  const clientId = incoming.searchParams.get("client_id");
+  if (!clientId) {
+    return jsonResponse({ error: "Missing SoundCloud client_id" }, 400);
+  }
+
+  try {
+    // Read the official SoundCloud track metadata to obtain its authorised
+    // progressive audio transcoding URL. No third-party downloader is used.
+    const trackURL = new URL("/tracks/" + trackId, SOUNDCLOUD_API);
+    trackURL.searchParams.set("client_id", clientId);
+    const metadataResponse = await fetch(trackURL.toString(), {
+      method: "GET",
+      headers: {
+        "Accept": "application/json",
+        "Origin": "https://soundcloud.com",
+        "Referer": "https://soundcloud.com/",
+        "User-Agent": USER_AGENT
+      },
+      cf: { cacheTtl: 0 }
+    });
+
+    if (!metadataResponse.ok) {
+      return jsonResponse({
+        error: "SoundCloud track lookup failed",
+        upstream_status: metadataResponse.status
+      }, metadataResponse.status === 404 ? 404 : 502);
+    }
+
+    const track = await metadataResponse.json();
+    if (!track || track.streamable === false || track.access === "blocked") {
+      return jsonResponse({ error: "This SoundCloud track is not streamable" }, 403);
+    }
+
+    const transcodings = track.media && Array.isArray(track.media.transcodings)
+      ? track.media.transcodings
+      : [];
+    const progressive = transcodings.find(item =>
+      item &&
+      item.format &&
+      item.format.protocol === "progressive" &&
+      item.format.mime_type === "audio/mpeg" &&
+      typeof item.url === "string"
+    ) || transcodings.find(item =>
+      item &&
+      item.format &&
+      item.format.protocol === "progressive" &&
+      typeof item.url === "string"
+    );
+
+    if (!progressive) {
+      return jsonResponse({
+        error: "SoundCloud did not provide a progressive audio stream for this track"
+      }, 415);
+    }
+
+    const transcodingURL = new URL(progressive.url);
+    if (transcodingURL.hostname !== "api-v2.soundcloud.com") {
+      return jsonResponse({ error: "Unexpected SoundCloud stream host" }, 502);
+    }
+    transcodingURL.searchParams.set("client_id", clientId);
+    if (typeof track.track_authorization === "string" && track.track_authorization) {
+      transcodingURL.searchParams.set("track_authorization", track.track_authorization);
+    }
+
+    const streamHeaders = new Headers({
+      "Accept": "audio/*,*/*;q=0.9",
+      "Origin": "https://soundcloud.com",
+      "Referer": "https://soundcloud.com/",
+      "User-Agent": USER_AGENT
+    });
+    const range = request.headers.get("Range");
+    if (range) streamHeaders.set("Range", range);
+    const ifRange = request.headers.get("If-Range");
+    if (ifRange) streamHeaders.set("If-Range", ifRange);
+
+    let audioResponse = await fetch(transcodingURL.toString(), {
+      method: request.method,
+      headers: streamHeaders,
+      redirect: "follow"
+    });
+
+    // Some SoundCloud edge responses wrap the final CDN URL in JSON.
+    const audioType = audioResponse.headers.get("Content-Type") || "";
+    if (audioResponse.ok && audioType.includes("application/json")) {
+      let payload = null;
+      try { payload = await audioResponse.json(); } catch (_) {}
+      if (!payload || typeof payload.url !== "string") {
+        return jsonResponse({ error: "SoundCloud returned no playable audio URL" }, 502);
+      }
+      const finalURL = new URL(payload.url);
+      if (!finalURL.hostname.endsWith(".sndcdn.com") &&
+          finalURL.hostname !== "sndcdn.com" &&
+          !finalURL.hostname.endsWith(".soundcloud.com")) {
+        return jsonResponse({ error: "Unexpected SoundCloud CDN host" }, 502);
+      }
+      audioResponse = await fetch(finalURL.toString(), {
+        method: request.method,
+        headers: streamHeaders,
+        redirect: "follow"
+      });
+    }
+
+    if (!audioResponse.ok) {
+      return jsonResponse({
+        error: "SoundCloud audio stream request failed",
+        upstream_status: audioResponse.status
+      }, 502);
+    }
+
+    const responseHeaders = new Headers();
+    for (const name of [
+      "Accept-Ranges", "Content-Length", "Content-Range", "Content-Type",
+      "ETag", "Last-Modified"
+    ]) {
+      const value = audioResponse.headers.get(name);
+      if (value) responseHeaders.set(name, value);
+    }
+    responseHeaders.set("Cache-Control", "no-store");
+    responseHeaders.set("Content-Disposition", "inline");
+    responseHeaders.set("X-Content-Type-Options", "nosniff");
+
+    return new Response(request.method === "HEAD" ? null : audioResponse.body, {
+      status: audioResponse.status,
+      headers: responseHeaders
+    });
+  } catch (error) {
+    return jsonResponse({
+      error: "Could not resolve SoundCloud audio stream",
+      detail: error && error.message ? error.message : "Unknown error"
+    }, 502);
+  }
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -126,6 +268,11 @@ export default {
         return jsonResponse({ error: "Method not allowed" }, 405, { Allow: "GET, HEAD" });
       }
       return handleClientId();
+    }
+
+    const streamMatch = url.pathname.match(/^\/api\/stream\/(\d+)$/);
+    if (streamMatch) {
+      return handleTrackStream(request, streamMatch[1]);
     }
 
     if (url.pathname.startsWith("/api/")) {
