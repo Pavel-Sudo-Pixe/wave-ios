@@ -6,7 +6,7 @@ const USER_AGENT = "Mozilla/5.0 (compatible; SCWave/1.0)";
 // Without that binding it falls back to a per-isolate cache with the same TTL.
 const CLIENT_ID_KV_KEY = "client_id";
 const CLIENT_ID_TTL_SECONDS = 3 * 60 * 60;
-const CLIENT_ID_PATTERN = /client_id\s*[:=]\s*["']([A-Za-z0-9]{32})["']/;
+const CLIENT_ID_PATTERN = /(?:client_id|clientId)["']?\s*[:=]\s*["']?([A-Za-z0-9]{32})/i;
 const CLIENT_ID_VALUE_PATTERN = /^[A-Za-z0-9]{32}$/;
 
 function jsonResponse(value, status = 200, extraHeaders = {}) {
@@ -60,7 +60,10 @@ function isRejectedClientId(error) {
 async function scFetch(url, init, what) {
   try {
     return await fetch(url, init);
-  } catch (_) {
+  } catch (error) {
+    if (error && error.name === "AbortError") {
+      throw new SoundCloudError("soundcloud_timeout", what + " timed out");
+    }
     throw new SoundCloudError("soundcloud_unreachable", what + " failed: SoundCloud is unreachable");
   }
 }
@@ -113,39 +116,72 @@ function forget(key) {
 
 const STREAM_URL_TTL_MS = 2 * 60 * 1000;
 
+// SoundCloud can change its frontend bundle layout. Keep discovery bounded,
+// parse script src attributes independently of their quoting/protocol style,
+// and inspect bundles concurrently instead of waiting through serial batches.
+const CLIENT_ID_LOOKUP_TIMEOUT_MS = 4500;
+
+async function fetchSoundCloudText(url, init, what) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), CLIENT_ID_LOOKUP_TIMEOUT_MS);
+  try {
+    const response = await scFetchOk(url, {
+      ...init,
+      signal: controller.signal
+    }, what);
+    return await response.text();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 // Resolves to the client_id, or null when this asset does not contain one.
 async function findClientIdInAsset(assetURL) {
-  const response = await scFetchOk(assetURL, {
+  const source = await fetchSoundCloudText(assetURL, {
     headers: { "User-Agent": USER_AGENT },
     cf: { cacheTtl: 300, cacheEverything: true }
   }, "SoundCloud asset request");
-  const match = (await response.text()).match(CLIENT_ID_PATTERN);
+  const match = source.match(CLIENT_ID_PATTERN);
   return match ? match[1] : null;
 }
 
 async function discoverClientId() {
-  const home = await scFetchOk(SOUNDCLOUD_HOME, {
+  const html = await fetchSoundCloudText(SOUNDCLOUD_HOME, {
     headers: { "User-Agent": USER_AGENT, "Accept": "text/html" },
     cf: { cacheTtl: 300, cacheEverything: true }
   }, "SoundCloud homepage request");
 
-  const html = await home.text();
   const direct = html.match(CLIENT_ID_PATTERN);
   if (direct) return direct[1];
 
-  const assets = [...html.matchAll(/src=["'](https:\/\/a-v2\.sndcdn\.com\/assets\/[^"']+\.js)["']/g)]
-    .map(match => match[1])
-    .slice(-16)
-    .reverse();
+  const scriptSources = [...html.matchAll(/<script\\b[^>]*\\bsrc\\s*=\\s*(?:"([^"]+)"|'([^']+)'|([^\\s>]+))/gi)]
+    .map(match => match[1] || match[2] || match[3])
+    .filter(Boolean);
 
-  // Check the newest assets first, four at a time, and stop at the first hit.
-  // A failing asset is skipped so that one bad file does not hide the others.
-  for (let i = 0; i < assets.length; i += 4) {
-    const results = await Promise.all(assets.slice(i, i + 4).map(url =>
-      findClientIdInAsset(url).then(clientId => ({ clientId }), error => ({ error }))
-    ));
-    const hit = results.find(result => result.clientId);
-    if (hit) return hit.clientId;
+  const assets = scriptSources.flatMap(source => {
+    try {
+      const url = new URL(source, SOUNDCLOUD_HOME);
+      const isSoundCloudAsset = url.protocol === "https:" &&
+        (url.hostname === "a-v2.sndcdn.com" || url.hostname.endsWith(".sndcdn.com")) &&
+        /\\/assets\\/.+\\.js$/i.test(url.pathname);
+      return isSoundCloudAsset ? [url.toString()] : [];
+    } catch (_) {
+      return [];
+    }
+  }).slice(-16).reverse();
+
+  if (assets.length) {
+    const attempts = assets.map(async url => {
+      const clientId = await findClientIdInAsset(url);
+      if (!clientId) throw new Error("client_id not present in asset");
+      return clientId;
+    });
+    try {
+      // Return as soon as any of the current bundles contains a usable ID.
+      return await Promise.any(attempts);
+    } catch (_) {
+      // All candidates either failed or did not contain a client_id.
+    }
   }
 
   throw new SoundCloudError("soundcloud_client_id_not_found",
@@ -196,6 +232,8 @@ async function writeClientIdCache(env, clientId) {
 
 // Scrapes only when the cache is empty.
 async function getClientId(env) {
+  const configured = env && env.SOUNDCLOUD_CLIENT_ID;
+  if (configured && CLIENT_ID_VALUE_PATTERN.test(configured)) return configured;
   const cached = await readClientIdCache(env);
   if (cached) return cached;
   const fresh = await scrapeClientId();
@@ -226,12 +264,31 @@ async function withClientId(env, requestedId, run, retry = true) {
   }
 }
 
-async function handleClientId(env) {
+async function handleClientId(request, env) {
+  // Cache the public client_id at the current Cloudflare edge so cold Worker
+  // isolates do not all scrape SoundCloud independently.
+  const edgeCache = globalThis.caches && globalThis.caches.default;
+  const cacheKey = new Request(new URL("/__scwave/client-id-cache", request.url).toString());
+
+  if (edgeCache) {
+    try {
+      const cached = await edgeCache.match(cacheKey);
+      if (cached) return cached;
+    } catch (_) {}
+  }
+
   try {
-    const clientId = await getClientId(env);
-    return jsonResponse({ client_id: clientId }, 200, {
-      "Cache-Control": "public, max-age=900"
+    const configured = env && env.SOUNDCLOUD_CLIENT_ID;
+    const clientId = configured && CLIENT_ID_VALUE_PATTERN.test(configured)
+      ? configured
+      : await getClientId(env);
+    const response = jsonResponse({ client_id: clientId }, 200, {
+      "Cache-Control": "public, max-age=900, s-maxage=10800"
     });
+    if (edgeCache) {
+      try { await edgeCache.put(cacheKey, response.clone()); } catch (_) {}
+    }
+    return response;
   } catch (error) {
     return errorResponse(error);
   }
@@ -717,7 +774,7 @@ async function route(request, env) {
     if (request.method !== "GET" && request.method !== "HEAD") {
       return jsonResponse({ error: "Method not allowed" }, 405, { Allow: "GET, HEAD" });
     }
-    return handleClientId(env);
+    return handleClientId(request, env);
   }
 
   if (url.pathname === "/api/hls-resource") return handleHlsResource(request);
