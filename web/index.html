@@ -2835,6 +2835,9 @@
 
             if (window.Hls && window.Hls.isSupported()) {
                 clearHlsPlayback();
+                AUDIO_EL.pause();
+                AUDIO_EL.removeAttribute('src');
+                AUDIO_EL.load();
                 HLS_TRACK_ID = String(track.id);
                 const hls = new window.Hls({ enableWorker: true, lowLatencyMode: false, backBufferLength: 45 });
                 HLS_INSTANCE = hls;
@@ -2858,6 +2861,9 @@
 
             if (AUDIO_EL.canPlayType('application/vnd.apple.mpegurl')) {
                 clearHlsPlayback();
+                AUDIO_EL.pause();
+                AUDIO_EL.removeAttribute('src');
+                AUDIO_EL.load();
                 HLS_TRACK_ID = String(track.id);
                 AUDIO_EL.src = source;
                 AUDIO_EL.load();
