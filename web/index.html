@@ -1113,36 +1113,7 @@
                     font-size: .78rem
                 }
 
-        #sc {
-            position: fixed;
-            left: -9999px;
-            top: 0;
-            width: 300px;
-            height: 120px;
-            border: 0;
-            pointer-events: none
-        }
-
-        /* Expose SoundCloud's own controls if Telegram blocks scripted audio. */
-        body.sc-embed-fallback #sc {
-            position: relative !important;
-            left: auto !important;
-            top: auto !important;
-            right: auto !important;
-            bottom: auto !important;
-            display: block !important;
-            width: 100% !important;
-            height: 166px !important;
-            min-height: 166px !important;
-            z-index: 20 !important;
-            border: 0;
-            border-radius: 12px;
-            background: #fff;
-            pointer-events: auto !important;
-            touch-action: auto !important;
-            margin-top: .5rem;
-            box-shadow: 0 8px 32px rgba(0,0,0,.35)
-        }
+        #scAudio { display: none; }
 
         #toast {
             position: fixed;
@@ -1885,7 +1856,7 @@
         <button id="bWave" class="chip" style="margin-top:.5rem;width:100%" hidden>Обновить волну</button>
     </div>
 
-    <iframe id="sc" allow="autoplay; encrypted-media"></iframe>
+    <audio id="scAudio" preload="none" playsinline></audio>
     <div id="toast"></div>
 
     <div id="mSet" class="modal" hidden>
@@ -2033,8 +2004,7 @@
         </div>
     </div>
 
-    <script src="https://w.soundcloud.com/player/api.js"></script>
-    <script>
+        <script>
         const $ = (s, p = document) => p.querySelector(s);
         const $$ = (s, p = document) => [...p.querySelectorAll(s)];
         const E = (tag, cls = '', text = '') => {
@@ -2060,18 +2030,14 @@
         let QUEUE = [];
         let IDX = -1;
         let PLAYING = false;
-        let WIDGET = null;
+        let AUDIO_EL = null;
         let SEEKING = false;
         let BUSY = false;
         let LOGIN_CHECKED = false;
         let SYNC_OK = true;
 
         let LOAD_TOKEN = 0;
-        let WANT_PLAY = false;
         let STARTED = false;
-        let WATCHDOG = null;
-        let PLAY_TIMER = null;
-        let LAST_FINISH = 0;
 
         const SEEDS = 12, WAVE_SIZE = 30;
 
@@ -2300,9 +2266,14 @@
 
         window.__mediaSync = syncMedia;
         window.__mediaCommand = (cmd) => {
-            if (cmd === 'play') { if (WIDGET && !PLAYING) WIDGET.play(); }
-            else if (cmd === 'pause') { if (WIDGET && PLAYING) WIDGET.pause(); }
-            else if (cmd === 'next') nextTrack();
+            if (cmd === 'play') {
+                if (AUDIO_EL && !PLAYING) {
+                    const result = AUDIO_EL.play();
+                    if (result && result.catch) result.catch(() => {});
+                }
+            } else if (cmd === 'pause') {
+                if (AUDIO_EL && PLAYING) AUDIO_EL.pause();
+            } else if (cmd === 'next') nextTrack();
             else if (cmd === 'prev') prevTrack();
             else if (cmd === 'like') toggleLike();
         };
@@ -2717,17 +2688,12 @@
             syncMedia();
         }
 
-        function bindWidgetEvents() {
-            const ev = SC.Widget.Events;
-            WIDGET.bind(ev.READY, () => {
-                WIDGET.setVolume(PREFS.volume);
-                if (WANT_PLAY) WIDGET.play();
-            });
+        function bindAudioEvents() {
+            AUDIO_EL = $('#scAudio');
+            AUDIO_EL.volume = Math.max(0, Math.min(1, PREFS.volume / 100));
 
-            WIDGET.bind(ev.PLAY, () => {
-                document.body.classList.remove('sc-embed-fallback');
+            AUDIO_EL.addEventListener('playing', () => {
                 STARTED = true;
-                clearTimeout(WATCHDOG);
                 PLAYING = true;
                 document.body.classList.add('playing');
                 $('#bPlay').innerHTML = ic('pause');
@@ -2739,7 +2705,7 @@
                 }
             });
 
-            WIDGET.bind(ev.PAUSE, () => {
+            AUDIO_EL.addEventListener('pause', () => {
                 PLAYING = false;
                 document.body.classList.remove('playing');
                 $('#bPlay').innerHTML = ic('play');
@@ -2748,92 +2714,105 @@
                 if (LYRICS_OPEN) syncLyricsNow(false);
             });
 
-            WIDGET.bind(ev.FINISH, () => {
-                if (Date.now() - LAST_FINISH < 1500) return;
-                LAST_FINISH = Date.now();
+            AUDIO_EL.addEventListener('ended', () => {
+                PLAYING = false;
                 nextTrack();
             });
 
-            WIDGET.bind(ev.PLAY_PROGRESS, d => {
-                if (SEEKING) return;
+            AUDIO_EL.addEventListener('loadedmetadata', () => {
                 const t = QUEUE[IDX];
-                if (!t || !t.dur) return;
-                const pct = (d.currentPosition / t.dur) * 1000;
-                $('#seek').value = Math.max(0, Math.min(1000, pct));
-                $('#seek').style.setProperty('--p', (pct / 10) + '%');
-                $('#tCur').textContent = fmtTime(d.currentPosition / 1000);
-
-                if (LYRICS_OPEN) {
-                    setAudioAnchor(d.currentPosition / 1000);
+                const duration = AUDIO_EL.duration;
+                if (t && Number.isFinite(duration) && duration > 0) {
+                    t.dur = duration * 1000;
+                    $('#tTot').textContent = fmtTime(duration);
+                    syncMedia();
                 }
             });
-        }
 
-        function ensureWidget() {
-            if (WIDGET) return Promise.resolve();
-            const iframe = $('#sc');
-            iframe.src = 'https://w.soundcloud.com/player/?url=&auto_play=false&show_teaser=false&visual=true&hide_related=true&show_comments=false&show_user=true&show_reposts=false&buying=false&sharing=false&download=false';
-            WIDGET = SC.Widget(iframe);
-            bindWidgetEvents();
-            return new Promise(res => {
-                WIDGET.bind(SC.Widget.Events.READY, () => res());
-                setTimeout(res, 3000);
+            AUDIO_EL.addEventListener('timeupdate', () => {
+                if (SEEKING) return;
+                const t = QUEUE[IDX];
+                if (!t) return;
+                const duration = Number.isFinite(AUDIO_EL.duration) && AUDIO_EL.duration > 0
+                    ? AUDIO_EL.duration
+                    : (Number(t.dur) || 0) / 1000;
+                const position = AUDIO_EL.currentTime || 0;
+                if (duration > 0) {
+                    const pct = Math.max(0, Math.min(1000, position / duration * 1000));
+                    $('#seek').value = pct;
+                    $('#seek').style.setProperty('--p', (pct / 10) + '%');
+                }
+                $('#tCur').textContent = fmtTime(position);
+                if (LYRICS_OPEN) {
+                    setAudioAnchor(position);
+                    syncLyricsNow(false);
+                }
+            });
+
+            AUDIO_EL.addEventListener('error', () => {
+                if (!AUDIO_EL.src) return;
+                const token = Number(AUDIO_EL.dataset.loadToken || 0);
+                if (token !== LOAD_TOKEN) return;
+                const code = AUDIO_EL.error ? AUDIO_EL.error.code : 0;
+                STARTED = false;
+                PLAYING = false;
+                $('#bPlay').innerHTML = ic('play');
+                document.body.classList.remove('playing');
+                setVizCapture(false);
+                syncMedia();
+                toast('SoundCloud не отдал аудио для этого трека (код ' + code + '). Попробуй следующий трек.', true);
             });
         }
 
-        function showSoundCloudEmbedFallback() {
-            const iframe = $('#sc');
-            const dock = $('#dock');
-            if (!iframe || !dock) return;
-            // Keep the widget inside the visible player so Telegram's touch
-            // events reach the iframe instead of a fixed off-screen layer.
-            if (iframe.parentElement !== dock) dock.appendChild(iframe);
-            document.body.classList.add('sc-embed-fallback');
+        function streamURLForTrack(track) {
+            if (!track || !track.id) throw new Error('Не выбран трек');
+            if (!CFG.client_id) throw new Error('Не найден SoundCloud client_id. Обнови страницу и попробуй снова.');
+            const url = new URL('/api/stream/' + encodeURIComponent(track.id), window.location.href);
+            url.searchParams.set('client_id', CFG.client_id);
+            return url.toString();
         }
 
         function schedulePlay() {
-            clearTimeout(PLAY_TIMER);
-            PLAY_TIMER = setTimeout(() => playCurrent(0), 250);
+            // Called directly by tap handlers for queue/next/previous so that
+            // audio.play() remains in the user's activation.
+            playCurrent();
         }
 
-        async function playCurrent(attempt = 0) {
+        function playCurrent() {
             if (IDX < 0 || !QUEUE[IDX]) return;
+            if (!AUDIO_EL) bindAudioEvents();
+
+            const t = QUEUE[IDX];
             const token = ++LOAD_TOKEN;
             STARTED = false;
-            WANT_PLAY = true;
-            clearTimeout(WATCHDOG);
-            await ensureWidget();
-            if (token !== LOAD_TOKEN) return;
-            const t = QUEUE[IDX];
             updateNow();
             showPlayer();
-            try {
-                WIDGET.load(t.url, {
-                    auto_play: true,
-                    show_teaser: false,
-                    callback: () => {
-                        if (token !== LOAD_TOKEN) return;
-                        WIDGET.setVolume(PREFS.volume);
-                        WIDGET.play();
-                        syncMedia();
-                    }
-                });
-            } catch (e) {
-                toast('Не удалось запустить: ' + e.message, true);
-            }
 
-            WATCHDOG = setTimeout(() => {
-                if (token !== LOAD_TOKEN || STARTED) return;
-                if (attempt < 1) {
-                    playCurrent(attempt + 1);
-                } else {
-                    // Telegram and mobile webviews may block autoplay.
-                    // Keep the selected track so the user can start it with a direct tap.
-                    $('#bPlay').innerHTML = ic('play');
-                    showSoundCloudEmbedFallback();
-                    toast('Плеер SoundCloud открыт под кнопками управления. Нажми Play в самом плеере.', true);
+            try {
+                const source = streamURLForTrack(t);
+                AUDIO_EL.pause();
+                AUDIO_EL.dataset.loadToken = String(token);
+                AUDIO_EL.volume = Math.max(0, Math.min(1, PREFS.volume / 100));
+                AUDIO_EL.src = source;
+
+                // This native audio call happens directly in SCWave's Play
+                // click handler, not through a cross-origin iframe API.
+                const result = AUDIO_EL.play();
+                if (result && result.catch) {
+                    result.catch(error => {
+                        if (token !== LOAD_TOKEN || (error && error.name === 'AbortError')) return;
+                        $('#bPlay').innerHTML = ic('play');
+                        if (error && error.name === 'NotAllowedError') {
+                            toast('Telegram заблокировал звук. Нажми Play ещё раз.', true);
+                        } else {
+                            console.warn('[SCWave] audio.play failed:', error);
+                        }
+                    });
                 }
-            }, 10000);
+            } catch (error) {
+                $('#bPlay').innerHTML = ic('play');
+                toast(error.message || 'Не удалось запустить аудио.', true);
+            }
         }
 
         function nextTrack() {
@@ -3479,10 +3458,10 @@
                 }
 
                 div.addEventListener('click', () => {
-                    if (line.time == null || !WIDGET) return;
+                    if (line.time == null || !AUDIO_EL) return;
                     const t = QUEUE[IDX];
                     if (!t || !t.dur) return;
-                    WIDGET.seekTo(Math.round(line.time * 1000));
+                    AUDIO_EL.currentTime = Math.max(0, line.time);
                     setAudioAnchor(line.time);
                     setTimeout(() => {
                         if (LYRICS_OPEN) syncLyricsNow(true);
@@ -3501,13 +3480,10 @@
             if (!LYRICS_DATA.length) return;
 
             const tickPos = () => {
-                if (!LYRICS_OPEN || !WIDGET) return;
+                if (!LYRICS_OPEN || !AUDIO_EL) return;
                 try {
-                    WIDGET.getPosition(pos => {
-                        if (!LYRICS_OPEN) return;
-                        setAudioAnchor(pos / 1000);
-                        renderKaraokeFrame();
-                    });
+                    setAudioAnchor(AUDIO_EL.currentTime || 0);
+                    renderKaraokeFrame();
                 } catch (e) {}
             };
 
@@ -3537,13 +3513,10 @@
         }
 
         function syncLyricsNow(forceScroll = false) {
-            if (!WIDGET || !LYRICS_OPEN || !LYRICS_DATA.length) return;
+            if (!AUDIO_EL || !LYRICS_OPEN || !LYRICS_DATA.length) return;
             try {
-                WIDGET.getPosition(pos => {
-                    if (!LYRICS_OPEN) return;
-                    setAudioAnchor(pos / 1000);
-                    renderKaraokeFrame(forceScroll);
-                });
+                setAudioAnchor(AUDIO_EL.currentTime || 0);
+                renderKaraokeFrame(forceScroll);
             } catch (e) {}
         }
 
@@ -4016,50 +3989,13 @@
                 };
             });
 
+            bindAudioEvents();
             $('#bPlay').onclick = () => {
-                const t = QUEUE[IDX];
-                if (!t) return;
-                if (PLAYING && WIDGET) {
-                    WIDGET.pause();
+                if (PLAYING && AUDIO_EL) {
+                    AUDIO_EL.pause();
                     return;
                 }
-
-                // A tap retries loading the selected URL, not just play() on a
-                // possibly empty/failed SoundCloud iframe. load() is invoked
-                // synchronously in this click handler for embedded webviews.
-                if (!WIDGET) {
-                    playCurrent(0);
-                    return;
-                }
-
-                const token = ++LOAD_TOKEN;
-                STARTED = false;
-                WANT_PLAY = true;
-                clearTimeout(WATCHDOG);
-                updateNow();
-                showPlayer();
-                try {
-                    WIDGET.load(t.url, {
-                        auto_play: true,
-                        show_teaser: false,
-                        callback: () => {
-                            if (token !== LOAD_TOKEN) return;
-                            WIDGET.setVolume(PREFS.volume);
-                            WIDGET.play();
-                            syncMedia();
-                        }
-                    });
-                    $('#bPlay').innerHTML = ic('pause');
-                    WATCHDOG = setTimeout(() => {
-                        if (token !== LOAD_TOKEN || STARTED) return;
-                        $('#bPlay').innerHTML = ic('play');
-                        showSoundCloudEmbedFallback();
-                        toast('Нажми Play в плеере SoundCloud под управлением.', true);
-                    }, 10000);
-                } catch (e) {
-                    $('#bPlay').innerHTML = ic('play');
-                    toast('Ошибка запуска плеера: ' + (e.message || e), true);
-                }
+                playCurrent();
             };
             $('#bNext').onclick = nextTrack;
             $('#bPrev').onclick = prevTrack;
@@ -4069,17 +4005,17 @@
                 openExternal($('#scLink').dataset.href || $('#scLink').getAttribute('href'));
             });
             $('#bMute').onclick = () => {
-                if (!WIDGET) return;
+                if (!AUDIO_EL) return;
                 const vol = +$('#vol').value;
                 if (vol > 0) {
                     $('#vol').dataset.last = vol;
-                    WIDGET.setVolume(0);
+                    AUDIO_EL.volume = 0;
                     $('#vol').value = 0;
                     $('#vol').style.setProperty('--p', '0%');
                     $('#bMute').innerHTML = ic('mute');
                 } else {
                     const v = +($('#vol').dataset.last || PREFS.volume || 80);
-                    WIDGET.setVolume(v);
+                    AUDIO_EL.volume = Math.max(0, Math.min(1, v / 100));
                     $('#vol').value = v;
                     $('#vol').style.setProperty('--p', v + '%');
                     $('#bMute').innerHTML = ic('vol');
@@ -4092,11 +4028,11 @@
                 seek.style.setProperty('--p', (seek.value / 10) + '%');
             });
             seek.addEventListener('change', () => {
-                if (!WIDGET) { SEEKING = false; return; }
+                if (!AUDIO_EL) { SEEKING = false; return; }
                 const t = QUEUE[IDX];
                 if (!t || !t.dur) { SEEKING = false; return; }
                 const pos = Math.round((+seek.value / 1000) * t.dur);
-                WIDGET.seekTo(pos);
+                AUDIO_EL.currentTime = Math.max(0, pos / 1000);
                 setAudioAnchor(pos / 1000);
                 setTimeout(() => {
                     SEEKING = false;
@@ -4110,7 +4046,7 @@
             vol.addEventListener('input', () => {
                 const v = +vol.value;
                 vol.style.setProperty('--p', v + '%');
-                if (WIDGET) WIDGET.setVolume(v);
+                if (AUDIO_EL) AUDIO_EL.volume = Math.max(0, Math.min(1, v / 100));
                 PREFS.volume = v;
                 savePrefs();
                 $('#bMute').innerHTML = v === 0 ? ic('mute') : ic('vol');
