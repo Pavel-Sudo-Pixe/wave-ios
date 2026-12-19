@@ -1,16 +1,15 @@
-# Подключение SCWave как Telegram Mini App
+# SCWave Telegram Mini App
 
-1. Сначала опубликуй сайт через Cloudflare Pages по инструкции в [README](./README.md).
-2. Скопируй окончательный HTTPS-адрес проекта, например `https://имя-проекта.pages.dev`.
-3. Открой [@BotFather](https://t.me/BotFather), создай бота командой `/newbot` или выбери существующего.
-4. В настройках бота открой раздел Mini Apps / Web App (точное название пункта зависит от интерфейса BotFather) и укажи HTTPS-адрес сайта.
-5. Назначь Mini App кнопкой меню или основной кнопкой запуска.
-6. Открой чат с ботом на iPhone и запусти Mini App.
+The Mini App uses the same web player as Safari. The intended URL is:
 
-Для открытия Mini App не нужно вставлять bot token в JavaScript или GitHub. Не отправляй token в чат и не добавляй его в публичный репозиторий.
+`https://wave-ios.gorkusinpavel.workers.dev`
 
-## Поведение
+1. Open [@BotFather](https://t.me/BotFather).
+2. Create a bot with `/newbot` or choose an existing bot.
+3. Open the bot's Mini App / Web App settings and set the Worker URL above.
+4. Assign it to the bot's menu button or launch button.
+5. Open the bot chat in Telegram and launch SCWave.
 
-- При запуске внутри Telegram SCWave вызывает `Telegram.WebApp.ready()` и `expand()`.
-- Интерфейс, поиск и публичное воспроизведение используют ту же веб-сборку, что и PWA.
-- Telegram Mini App работает во встроенном браузере. Telegram/iOS может останавливать звук при сворачивании приложения или блокировке экрана. Для прослушивания предпочтительнее открыть тот же адрес в Safari и добавить его на экран «Домой».
+Do not put the bot token into the repository or browser JavaScript. A bot backend is not needed just to open this Mini App.
+
+Telegram and iOS may suspend audio when Telegram is minimized or the phone is locked. For music listening, opening the same URL in Safari and adding it to the home screen is preferred.
