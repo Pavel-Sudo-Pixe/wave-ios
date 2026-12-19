@@ -1857,7 +1857,7 @@
         <button id="bWave" class="chip" style="margin-top:.5rem;width:100%" hidden>Обновить волну</button>
     </div>
 
-    <audio id="scAudio" preload="none" playsinline></audio>
+    <audio id="scAudio" preload="auto" playsinline></audio>
     <div id="toast"></div>
 
     <div id="mSet" class="modal" hidden>
@@ -2797,9 +2797,8 @@
         }
 
         function hlsURLForTrack(track) {
-            const url = new URL('/api/stream-hls/' + encodeURIComponent(track.id), window.location.href);
-            url.searchParams.set('client_id', CFG.client_id);
-            return url.toString();
+            // Relative path on the Worker's own origin.
+            return '/api/stream-hls/' + encodeURIComponent(track.id) + '?client_id=' + encodeURIComponent(CFG.client_id);
         }
 
         function isIOSNativeHlsHost() {
@@ -2830,7 +2829,7 @@
                 const formats = Array.isArray(info.formats) && info.formats.length
                     ? ' Доступные форматы: ' + info.formats.join(', ') + '.'
                     : '';
-                toast((info.error || 'SoundCloud не отдал аудиопоток.') + formats, true);
+                toast((info.message || info.error || 'SoundCloud не отдал аудиопоток.') + formats, true);
             }).catch(() => toast('Не удалось проверить аудиопоток (код ' + code + ').', true));
         }
 
@@ -2940,9 +2939,8 @@
         function streamURLForTrack(track) {
             if (!track || !track.id) throw new Error('Не выбран трек');
             if (!CFG.client_id) throw new Error('Не найден SoundCloud client_id. Обнови страницу и попробуй снова.');
-            const url = new URL('/api/stream/' + encodeURIComponent(track.id), window.location.href);
-            url.searchParams.set('client_id', CFG.client_id);
-            return url.toString();
+            // Relative path: the Worker proxies the SoundCloud audio (Range included).
+            return '/api/stream/' + encodeURIComponent(track.id) + '?client_id=' + encodeURIComponent(CFG.client_id);
         }
 
         function schedulePlay() {
