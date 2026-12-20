@@ -2353,8 +2353,12 @@
         window.__mediaSync = syncMedia;
         window.__mediaCommand = (cmd) => {
             if (cmd === 'play') {
-                if (SC_WIDGET_ACTIVE && SC_WIDGET) {
-                    try { SC_WIDGET.play(); } catch (error) { console.warn('[SCWave] widget play failed:', error); }
+                if (SC_WIDGET_ACTIVE) {
+                    if (SC_WIDGET) {
+                        try { SC_WIDGET.play(); } catch (error) { console.warn('[SCWave] widget play failed:', error); }
+                    } else {
+                        toast('Открой официальный плеер SoundCloud и нажми Play.', true);
+                    }
                 } else if (AUDIO_EL && !PLAYING) {
                     const result = AUDIO_EL.play();
                     if (result && result.catch) result.catch(error => {
@@ -2363,8 +2367,10 @@
                 }
             } else if (cmd === 'pause') {
                 WANT_PLAY = false;
-                if (SC_WIDGET_ACTIVE && SC_WIDGET) {
-                    try { SC_WIDGET.pause(); } catch (error) { console.warn('[SCWave] widget pause failed:', error); }
+                if (SC_WIDGET_ACTIVE) {
+                    if (SC_WIDGET) {
+                        try { SC_WIDGET.pause(); } catch (error) { console.warn('[SCWave] widget pause failed:', error); }
+                    }
                 } else if (AUDIO_EL && PLAYING) AUDIO_EL.pause();
             } else if (cmd === 'next') nextTrack();
             else if (cmd === 'prev') prevTrack();
