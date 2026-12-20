@@ -413,15 +413,19 @@ async function diagnoseStream(trackId, clientId) {
       item && item.format ? item.format.protocol + "/" + item.format.mime_type : "unknown"
     );
     if (!progressive) {
+      const hlsAvailable = transcodings.some(isClearHlsTranscoding);
+      const encryptedHlsAvailable = transcodings.some(isEncryptedHlsTranscoding);
+      const error = !hlsAvailable && encryptedHlsAvailable
+        ? "SoundCloud предоставил только защищённые encrypted-HLS (CTR/CBC), без progressive и обычного HLS. SCWave пока не поддерживает получение ключей/лицензий для этих потоков."
+        : "SoundCloud не предоставил progressive-аудиопоток";
       return jsonResponse({
         stage: "transcoding",
         streamable: track.streamable,
         access: track.access,
         formats,
-        hls_available: transcodings.some(item =>
-          item && item.format && item.format.protocol === "hls" && item.url
-        ),
-        error: "SoundCloud не предоставил progressive-аудиопоток"
+        hls_available: hlsAvailable,
+        encrypted_hls_available: encryptedHlsAvailable,
+        error
       });
     }
 
@@ -445,9 +449,8 @@ async function diagnoseStream(trackId, clientId) {
       streamable: track.streamable,
       access: track.access,
       formats,
-      hls_available: transcodings.some(item =>
-        item && item.format && item.format.protocol === "hls" && item.url
-      ),
+      hls_available: transcodings.some(isClearHlsTranscoding),
+      encrypted_hls_available: transcodings.some(isEncryptedHlsTranscoding),
       error: message,
       ...(upstream.ok ? {} : { upstream_status: upstream.status })
     };
@@ -478,6 +481,15 @@ function isAllowedSoundCloudHost(hostname) {
     hostname.endsWith(".sndcdn.com") || hostname === "soundcloud.com" ||
     hostname.endsWith(".soundcloud.com");
 }
+function isClearHlsTranscoding(item) {
+  return !!(item && item.format && item.format.protocol === "hls" && typeof item.url === "string");
+}
+function isEncryptedHlsTranscoding(item) {
+  const protocol = item && item.format && item.format.protocol;
+  return typeof protocol === "string" && protocol.toLowerCase().includes("encrypted-hls") &&
+    typeof item.url === "string";
+}
+
 function addTrackAuth(url, clientId, track) {
   const target = new URL(url);
   target.searchParams.set("client_id", clientId);
@@ -623,15 +635,25 @@ async function buildHlsPlaylist(request, trackId, clientId) {
   const track = await readJson(metadataResponse, "SoundCloud track metadata");
   if (!track || track.streamable === false || track.access === "blocked") throw new ProxyError(403, "This SoundCloud track is not streamable");
   const transcodings = track.media && Array.isArray(track.media.transcodings) ? track.media.transcodings : [];
-  const candidates = transcodings.filter(item => item && item.format && item.format.protocol === "hls" && typeof item.url === "string");
+  const candidates = transcodings.filter(isClearHlsTranscoding);
+  const encryptedCandidates = transcodings.filter(isEncryptedHlsTranscoding);
   candidates.sort((a, b) => Number((b.format.mime_type || "").includes("mpeg")) - Number((a.format.mime_type || "").includes("mpeg")));
   const hls = candidates[0];
-  if (!hls) throw new ProxyError(415, "SoundCloud не предоставил HLS-поток для этого трека", {
-    fallback: transcodings.some(item => item && item.format && item.format.protocol === "progressive" && typeof item.url === "string")
-      ? "progressive"
-      : null,
-    formats: transcodings.map(item => item && item.format ? item.format.protocol + "/" + item.format.mime_type : "unknown")
-  });
+  if (!hls) {
+    const formats = transcodings.map(item => item && item.format ? item.format.protocol + "/" + item.format.mime_type : "unknown");
+    if (encryptedCandidates.length) {
+      throw new ProxyError(415,
+        "SoundCloud предоставил только защищённые encrypted-HLS (CTR/CBC). SCWave не поддерживает получение ключей/лицензий для этих потоков.",
+        { encrypted_hls_available: true, formats }
+      );
+    }
+    throw new ProxyError(415, "SoundCloud не предоставил HLS-поток для этого трека", {
+      fallback: transcodings.some(item => item && item.format && item.format.protocol === "progressive" && typeof item.url === "string")
+        ? "progressive"
+        : null,
+      formats
+    });
+  }
   let lastError = null;
   // SoundCloud can publish several HLS variants for the same track. A
   // particular transcoding endpoint may be temporarily unavailable (503),
