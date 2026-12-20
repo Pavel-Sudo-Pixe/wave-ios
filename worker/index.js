@@ -41,13 +41,21 @@ class ProxyError extends Error {
   }
 }
 
-function errorResponse(error) {
+function errorResponse(error, extra = {}) {
   if (error instanceof ProxyError) {
-    return jsonResponse({ error: error.message, ...error.extra }, error.status);
+    return jsonResponse({ error: error.message, ...error.extra, ...extra }, error.status);
   }
   const code = error instanceof SoundCloudError ? error.code : "soundcloud_unavailable";
   const message = error instanceof SoundCloudError ? error.message : "SoundCloud request failed";
-  return jsonResponse({ error: code, message }, 503);
+  const upstreamStatus = error instanceof SoundCloudError && Number.isInteger(error.upstreamStatus)
+    ? error.upstreamStatus
+    : null;
+  return jsonResponse({
+    error: code,
+    message,
+    ...(upstreamStatus ? { upstream_status: upstreamStatus } : {}),
+    ...extra
+  }, 503);
 }
 
 function isRejectedClientId(error) {
@@ -545,7 +553,9 @@ async function handleHlsStream(request, env, trackId) {
       });
     });
   } catch (error) {
-    return errorResponse(error);
+    // When HLS fails upstream, explicitly tell capable clients to make one
+    // progressive attempt. This is safe even if the HLS failure is transient.
+    return errorResponse(error, error instanceof SoundCloudError ? { fallback: "progressive" } : {});
   }
 }
 // Returns the rewritten playlist text. Client-facing 403/415 outcomes are
