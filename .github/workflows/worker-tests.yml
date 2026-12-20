@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "worker/**"
+      - "web/**"
       - "test/**"
       - "package.json"
       - ".github/workflows/worker-tests.yml"
