@@ -54,7 +54,7 @@ function installSoundCloud(options = {}) {
       }
       return Response.json({
         streamable: true, access: "playable", track_authorization: "auth",
-        media: { transcodings: [
+        media: { transcodings: options.transcodings || [
           { format: { protocol: "progressive", mime_type: "audio/mpeg" },
             url: "https://api-v2.soundcloud.com/media/progressive" },
           ...(options.includeHls === false ? [] : [
@@ -378,6 +378,39 @@ test("HLS-unavailable tracks advertise progressive fallback instead of a dead-en
   const body = await response.json();
   assert.equal(body.fallback, "progressive");
   assert.deepEqual(body.formats, ["progressive/audio/mpeg"]);
+});
+
+test("encrypted-HLS-only tracks are diagnosed as protected and are not treated as clear HLS", async () => {
+  const worker = await loadWorker();
+  const transcodings = [
+    { format: { protocol: "ctr-encrypted-hls", mime_type: 'audio/mp4; codecs="mp4a.40.2"' },
+      url: "https://api-v2.soundcloud.com/media/ctr-encrypted-hls" },
+    { format: { protocol: "cbc-encrypted-hls", mime_type: 'audio/mp4; codecs="mp4a.40.2"' },
+      url: "https://api-v2.soundcloud.com/media/cbc-encrypted-hls" },
+    { format: { protocol: "ctr-encrypted-hls", mime_type: "audio/mpegurl" },
+      url: "https://api-v2.soundcloud.com/media/ctr-encrypted-mpegurl" }
+  ];
+  installSoundCloud({ transcodings });
+  const env = { ASSETS: fakeAssets(), CLIENT_ID_CACHE: fakeKV({ client_id: VALID_ID }) };
+
+  const statusResponse = await worker.fetch(new Request(
+    `${BASE}/api/stream-status/${TRACK_ID}?client_id=${VALID_ID}`
+  ), env);
+  assert.equal(statusResponse.status, 200);
+  const status = await statusResponse.json();
+  assert.equal(status.stage, "transcoding");
+  assert.equal(status.hls_available, false);
+  assert.equal(status.encrypted_hls_available, true);
+  assert.match(status.error, /encrypted-HLS/);
+  assert.match(status.error, /ключей\/лицензий/);
+
+  const hlsResponse = await worker.fetch(new Request(
+    `${BASE}/api/stream-hls/${TRACK_ID}?client_id=${VALID_ID}`
+  ), env);
+  assert.equal(hlsResponse.status, 415);
+  const hlsError = await hlsResponse.json();
+  assert.equal(hlsError.encrypted_hls_available, true);
+  assert.match(hlsError.error, /encrypted-HLS/);
 });
 
 test("an HLS upstream 503 advertises a progressive fallback and preserves upstream status", async () => {
