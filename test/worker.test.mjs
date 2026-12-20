@@ -32,6 +32,7 @@ const AUDIO_BYTES = Buffer.from(Array.from({ length: 100 }, (_, i) => i));
 function installSoundCloud(options = {}) {
   const acceptedId = options.acceptedId || VALID_ID;
   const calls = [];
+  let trackMetadataCalls = 0;
   const cdnMode = options.cdnMode || "range";
   globalThis.fetch = async (input, init = {}) => {
     const url = new URL(typeof input === "string" ? input : input.url);
@@ -48,6 +49,10 @@ function installSoundCloud(options = {}) {
     }
 
     if (url.hostname === "api-v2.soundcloud.com" && url.pathname === "/tracks/" + TRACK_ID) {
+      trackMetadataCalls += 1;
+      if (trackMetadataCalls <= (options.metadata503Count || 0)) {
+        return new Response("temporary metadata outage", { status: 503 });
+      }
       if (options.apiThrows) throw new TypeError("socket hang up");
       if (url.searchParams.get("client_id") !== acceptedId) {
         return new Response("{}", { status: 401, headers: { "Content-Type": "application/json" } });
@@ -346,6 +351,19 @@ test("audio proxy returns 503 JSON when the CDN fails", async () => {
   const env = { ASSETS: fakeAssets(), CLIENT_ID_CACHE: fakeKV({ client_id: VALID_ID }) };
   const response = await worker.fetch(new Request(`${BASE}/api/stream/${TRACK_ID}?client_id=${VALID_ID}`), env);
   await expect503(response);
+});
+
+test("two transient SoundCloud metadata 503 responses are retried before HLS succeeds", async () => {
+  const worker = await loadWorker();
+  const calls = installSoundCloud({ metadata503Count: 2 });
+  const env = { ASSETS: fakeAssets(), CLIENT_ID_CACHE: fakeKV({ client_id: VALID_ID }) };
+  const response = await worker.fetch(new Request(`${BASE}/api/stream-hls/${TRACK_ID}?client_id=${VALID_ID}`), env);
+  assert.equal(response.status, 200);
+  assert.match(await response.text(), /^#EXTM3U/);
+  const metadataCalls = calls.filter(call =>
+    call.url === `https://api-v2.soundcloud.com/tracks/${TRACK_ID}?client_id=${VALID_ID}`
+  );
+  assert.equal(metadataCalls.length, 3);
 });
 
 test("HLS playlist routes segment and map URIs through the Worker with relative paths", async () => {
