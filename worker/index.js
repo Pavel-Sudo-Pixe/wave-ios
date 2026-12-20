@@ -87,28 +87,46 @@ async function scFetch(url, init, what) {
 }
 
 async function scFetchOk(url, init, what) {
-  // A single short retry handles transient SoundCloud/CDN 429 and 5xx replies
-  // without allowing the Mini App to wait indefinitely.
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const response = await scFetch(url, init, what);
-    if (response.ok) return response;
-
-    if (attempt === 0 && RETRYABLE_UPSTREAM_STATUSES.has(response.status)) {
-      let delay = response.status === 429 ? 500 : 250;
-      const retryAfter = Number(response.headers.get("Retry-After"));
-      if (Number.isFinite(retryAfter) && retryAfter > 0) {
-        delay = Math.min(1200, Math.max(delay, retryAfter * 1000));
-      }
-      await discardBody(response);
-      await new Promise(resolve => setTimeout(resolve, delay));
+  // SoundCloud edge/API nodes occasionally return brief 5xx/network failures.
+  // Retry twice with bounded backoff; honor Retry-After (seconds or HTTP date)
+  // without letting an upstream outage stall the Mini App indefinitely.
+  const maxAttempts = 3;
+  let lastError = null;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    let response;
+    try {
+      response = await scFetch(url, init, what);
+    } catch (error) {
+      lastError = error;
+      const retryableNetworkError = error instanceof SoundCloudError &&
+        (error.code === "soundcloud_unreachable" || error.code === "soundcloud_timeout");
+      if (!retryableNetworkError || attempt === maxAttempts - 1) throw error;
+      await new Promise(resolve => setTimeout(resolve, 250 * (attempt + 1)));
       continue;
     }
 
-    await discardBody(response);
-    throw new SoundCloudError("soundcloud_http_error",
+    if (response.ok) return response;
+    lastError = new SoundCloudError("soundcloud_http_error",
       what + " returned HTTP " + response.status, response.status);
+    if (!RETRYABLE_UPSTREAM_STATUSES.has(response.status) || attempt === maxAttempts - 1) {
+      await discardBody(response);
+      throw lastError;
+    }
+
+    let delay = response.status === 429 ? 500 : 250 * (attempt + 1);
+    const retryAfterHeader = response.headers.get("Retry-After");
+    if (retryAfterHeader) {
+      const seconds = Number(retryAfterHeader);
+      const retryAt = Date.parse(retryAfterHeader);
+      const retryAfterMs = Number.isFinite(seconds) && seconds > 0
+        ? seconds * 1000
+        : (Number.isFinite(retryAt) ? Math.max(0, retryAt - Date.now()) : 0);
+      if (retryAfterMs > 0) delay = Math.max(delay, retryAfterMs);
+    }
+    await discardBody(response);
+    await new Promise(resolve => setTimeout(resolve, Math.min(2500, delay)));
   }
-  throw new SoundCloudError("soundcloud_http_error", what + " failed after retry");
+  throw lastError || new SoundCloudError("soundcloud_unavailable", what + " failed");
 }
 
 async function readJson(response, what) {
@@ -620,7 +638,7 @@ async function handleHlsStream(request, env, trackId) {
   } catch (error) {
     // Do not advertise progressive fallback here: HLS-only tracks have no
     // progressive endpoint, and the client already knows the available formats.
-    return errorResponse(error);
+    return errorResponse(error, { stage: error && error.stage ? error.stage : "hls" });
   }
 }
 // Returns the rewritten playlist text. Client-facing 403/415 outcomes are
@@ -628,10 +646,16 @@ async function handleHlsStream(request, env, trackId) {
 async function buildHlsPlaylist(request, trackId, clientId) {
   const metadataURL = new URL("/tracks/" + trackId, SOUNDCLOUD_API);
   metadataURL.searchParams.set("client_id", clientId);
-  const metadataResponse = await scFetchOk(metadataURL.toString(), {
-    headers: { "Accept": "application/json", "Origin": "https://soundcloud.com", "Referer": "https://soundcloud.com/", "User-Agent": USER_AGENT },
-    cf: { cacheTtl: 0 }
-  }, "SoundCloud track lookup");
+  let metadataResponse;
+  try {
+    metadataResponse = await scFetchOk(metadataURL.toString(), {
+      headers: { "Accept": "application/json", "Origin": "https://soundcloud.com", "Referer": "https://soundcloud.com/", "User-Agent": USER_AGENT },
+      cf: { cacheTtl: 0 }
+    }, "SoundCloud track lookup");
+  } catch (error) {
+    error.stage = "metadata";
+    throw error;
+  }
   const track = await readJson(metadataResponse, "SoundCloud track metadata");
   if (!track || track.streamable === false || track.access === "blocked") throw new ProxyError(403, "This SoundCloud track is not streamable");
   const transcodings = track.media && Array.isArray(track.media.transcodings) ? track.media.transcodings : [];
@@ -659,6 +683,7 @@ async function buildHlsPlaylist(request, trackId, clientId) {
   // particular transcoding endpoint may be temporarily unavailable (503),
   // so try every advertised HLS variant before failing the track.
   for (const hls of candidates) {
+    let failureStage = "transcoding";
     try {
       const transcodingURL = addTrackAuth(hls.url, clientId, track);
       if (transcodingURL.hostname !== "api-v2.soundcloud.com") {
@@ -678,6 +703,7 @@ async function buildHlsPlaylist(request, trackId, clientId) {
         if (!isAllowedSoundCloudHost(finalURL.hostname)) {
           throw new SoundCloudError("soundcloud_invalid_response", "Unexpected SoundCloud HLS host");
         }
+        failureStage = "playlist";
         playlistResponse = await scFetchOk(finalURL.toString(), {
           headers: { "Accept": "application/vnd.apple.mpegurl, */*", "Origin": "https://soundcloud.com", "Referer": "https://soundcloud.com/", "User-Agent": USER_AGENT },
           redirect: "follow"
@@ -689,9 +715,11 @@ async function buildHlsPlaylist(request, trackId, clientId) {
       }
       return rewriteHlsPlaylist(playlist, playlistResponse.url || transcodingURL.toString());
     } catch (error) {
+      error.stage = failureStage;
       lastError = error;
     }
   }
+  if (lastError) lastError.stage = lastError.stage || "transcoding";
   throw lastError || new SoundCloudError("soundcloud_invalid_response", "No usable SoundCloud HLS variant");
 }
 
