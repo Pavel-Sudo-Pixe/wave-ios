@@ -1,5 +1,7 @@
 import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import vm from "node:vm";
 
 const WORKER_URL = new URL("../worker/index.js", import.meta.url).href;
 const ORIGINAL_FETCH = globalThis.fetch;
@@ -112,6 +114,18 @@ function installSoundCloud(options = {}) {
 function fakeAssets() {
   return { fetch: async () => new Response("asset", { status: 200 }) };
 }
+
+test("the app shell inline JavaScript parses, including the official-player fallback", async () => {
+  const html = await readFile(new URL("../web/index.html", import.meta.url), "utf8");
+  const inlineScripts = [...html.matchAll(/<script\\b([^>]*)>([\\s\\S]*?)<\\/script>/gi)]
+    .filter(match => !/\\bsrc\\s*=/.test(match[1]))
+    .map(match => match[2])
+    .filter(source => source.trim());
+  assert.equal(inlineScripts.length, 1);
+  for (const source of inlineScripts) {
+    assert.doesNotThrow(() => new vm.Script(source, { filename: "web/index.html" }));
+  }
+});
 
 afterEach(() => {
   globalThis.fetch = ORIGINAL_FETCH;
