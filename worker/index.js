@@ -506,6 +506,24 @@ async function diagnoseStream(trackId, clientId) {
     }
     const hlsAvailable = transcodings.some(isClearHlsTranscoding);
     const encryptedHlsAvailable = transcodings.some(isEncryptedHlsTranscoding);
+    if (message && !hlsAvailable && encryptedHlsAvailable) {
+      await discardBody(upstream);
+      const drmMessage = "Трек защищён DRM: progressive-поток SoundCloud не работает, а доступные альтернативы представлены только encrypted-HLS (CBC/CTR).";
+      return jsonResponse({
+        stage: "transcoding",
+        streamable: track.streamable,
+        access: track.access,
+        formats,
+        hls_available: false,
+        encrypted_hls_available: true,
+        drm_protected: true,
+        error: "drm_protected_stream",
+        code: "drm_protected_stream",
+        message: drmMessage,
+        progressive_error: message,
+        progressive_upstream_status: upstream.status
+      }, 415);
+    }
     if (message && hlsAvailable) {
       await discardBody(upstream);
       return jsonResponse({
