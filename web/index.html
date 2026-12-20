@@ -3096,7 +3096,8 @@
                     formatsList.some(value => /encrypted-hls/i.test(String(value)));
                 const hasClearHls = !!info.hls_available ||
                     formatsList.some(value => String(value).startsWith('hls/'));
-                if (hasEncryptedHls && !hasProgressive && !hasClearHls) {
+                if (info.code === 'drm_protected_stream' || info.drm_protected ||
+                    (hasEncryptedHls && !hasProgressive && !hasClearHls)) {
                     showOfficialWidget(track, diagnosisToken, 'drm-protected');
                     return;
                 }

@@ -21,8 +21,8 @@ function jsonResponse(value, status = 200, extraHeaders = {}) {
   });
 }
 
-// Any failure while talking to SoundCloud: a network exception, a non-2xx
-// status, or a reply that cannot be used. Reported to the browser as 503.
+// Upstream HTTP statuses are preserved. Network failures map to 502 and
+// request timeouts map to 504 so callers can distinguish the failure class.
 class SoundCloudError extends Error {
   constructor(code, message, upstreamStatus = null) {
     super(message);
@@ -73,8 +73,8 @@ function isRejectedClientId(error) {
     (error.upstreamStatus === 401 || error.upstreamStatus === 403);
 }
 
-// Every request the worker makes to SoundCloud goes through scFetch or
-// scFetchOk so that a network failure becomes a SoundCloudError (503).
+// Every outbound SoundCloud request goes through scFetch/scFetchOk. Upstream
+// HTTP statuses are retained; network and timeout errors receive gateway codes.
 const UPSTREAM_HEADER_TIMEOUT_MS = 12000;
 const RETRYABLE_UPSTREAM_STATUSES = new Set([429, 500, 502, 503, 504]);
 
@@ -202,7 +202,11 @@ async function fetchSoundCloudText(url, init, what) {
 // Resolves to the client_id, or null when this asset does not contain one.
 async function findClientIdInAsset(assetURL) {
   const source = await fetchSoundCloudText(assetURL, {
-    headers: { "User-Agent": USER_AGENT },
+    headers: {
+      "User-Agent": USER_AGENT,
+      "Referer": "https://soundcloud.com/",
+      "Origin": "https://soundcloud.com"
+    },
     cf: { cacheTtl: 300, cacheEverything: true }
   }, "SoundCloud asset request");
   const match = source.match(CLIENT_ID_PATTERN);
@@ -211,7 +215,12 @@ async function findClientIdInAsset(assetURL) {
 
 async function discoverClientId() {
   const html = await fetchSoundCloudText(SOUNDCLOUD_HOME, {
-    headers: { "User-Agent": USER_AGENT, "Accept": "text/html" },
+    headers: {
+      "User-Agent": USER_AGENT,
+      "Accept": "text/html",
+      "Referer": "https://soundcloud.com/",
+      "Origin": "https://soundcloud.com"
+    },
     cf: { cacheTtl: 300, cacheEverything: true }
   }, "SoundCloud homepage request");
 
@@ -539,6 +548,22 @@ async function diagnoseStream(trackId, clientId) {
     const message = error && error.message ? error.message : "SoundCloud stream check failed";
     const hlsAvailable = transcodings.some(isClearHlsTranscoding);
     const encryptedHlsAvailable = transcodings.some(isEncryptedHlsTranscoding);
+    if (!hlsAvailable && encryptedHlsAvailable && stage !== "metadata") {
+      const drmMessage = "Трек защищён DRM: progressive-поток недоступен, а SoundCloud оставил только encrypted-HLS (CBC/CTR).";
+      return jsonResponse({
+        stage: "transcoding",
+        streamable: track ? track.streamable : null,
+        access: track ? track.access : null,
+        formats,
+        hls_available: false,
+        encrypted_hls_available: true,
+        drm_protected: true,
+        error: "drm_protected_stream",
+        code: "drm_protected_stream",
+        message: drmMessage,
+        ...(upstreamStatus ? { progressive_upstream_status: upstreamStatus } : {})
+      }, 415);
+    }
     if (hlsAvailable && stage !== "metadata") {
       return jsonResponse({
         stage: "transcoding",

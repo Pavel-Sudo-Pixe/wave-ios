@@ -513,6 +513,31 @@ test("a failed progressive CDN lookup selects a clear HLS fallback when availabl
   assert.match(status.progressive_error, /HTTP 500/);
 });
 
+test("encrypted HLS is reported as DRM when an advertised progressive stream also fails", async () => {
+  const worker = await loadWorker();
+  installSoundCloud({
+    cdnMode: "fail",
+    transcodings: [
+      { format: { protocol: "progressive", mime_type: "audio/mpeg" },
+        url: "https://api-v2.soundcloud.com/media/progressive" },
+      { format: { protocol: "ctr-encrypted-hls", mime_type: "audio/mp4" },
+        url: "https://api-v2.soundcloud.com/media/encrypted" }
+    ]
+  });
+  const env = { ASSETS: fakeAssets(), CLIENT_ID_CACHE: fakeKV({ client_id: VALID_ID }) };
+  const response = await worker.fetch(new Request(
+    `${BASE}/api/stream-status/${TRACK_ID}?client_id=${VALID_ID}`
+  ), env);
+  assert.equal(response.status, 415);
+  const status = await response.json();
+  assert.equal(status.code, "drm_protected_stream");
+  assert.equal(status.error, "drm_protected_stream");
+  assert.equal(status.drm_protected, true);
+  assert.equal(status.hls_available, false);
+  assert.equal(status.encrypted_hls_available, true);
+  assert.match(status.message, /DRM/);
+});
+
 test("HLS segment resources are proxied by the Worker and preserve Range and SoundCloud headers", async () => {
   const worker = await loadWorker();
   const calls = installSoundCloud();
