@@ -1115,6 +1115,17 @@
                 }
 
         #scAudio { display: none; }
+        #scWidgetWrap { display: grid; gap: .35rem; min-width: 0; }
+        #scWidgetWrap[hidden] { display: none; }
+        #scWidgetLabel { color: var(--mut); font-size: .72rem; text-align: center; }
+        #scWidget { display: block; width: 100%; height: 166px; border: 0; border-radius: .8rem; background: transparent; }
+        #scWidgetOpen { display: block; color: var(--mut); text-align: center; font-size: .76rem; text-decoration: underline; padding: .2rem; }
+        #player.sc-widget-active .row,
+        #player.sc-widget-active .vol { display: none !important; }
+
+        @media(max-height:640px) {
+            #scWidget { height: 120px; }
+        }
 
         #toast {
             position: fixed;
@@ -1831,6 +1842,13 @@
                     </div>
                     <a id="scLink" class="cb flat" href="#" target="_blank" title="Открыть в SoundCloud"></a>
                 </div>
+                <div id="scWidgetWrap" hidden>
+                    <div id="scWidgetLabel">Защищённый поток — официальный плеер SoundCloud</div>
+                    <iframe id="scWidget" title="Официальный плеер SoundCloud"
+                        allow="autoplay; encrypted-media; picture-in-picture"
+                        scrolling="no" frameborder="0"></iframe>
+                    <a id="scWidgetOpen" href="#" target="_blank" rel="noopener noreferrer">Открыть трек в SoundCloud</a>
+                </div>
                 <div class="row">
                     <span class="time" id="tCur">0:00</span>
                     <input type="range" id="seek" min="0" max="1000" value="0">
@@ -2032,6 +2050,11 @@
         let IDX = -1;
         let PLAYING = false;
         let AUDIO_EL = null;
+        let SC_WIDGET = null;
+        let SC_WIDGET_ACTIVE = false;
+        let SC_WIDGET_API_PROMISE = null;
+        let SC_WIDGET_TRACK_ID = null;
+        let SC_WIDGET_POSITION = 0;
         let HLS_INSTANCE = null;
         let HLS_TRACK_ID = null;
         let hlsLibraryPromise = null;
@@ -2330,7 +2353,9 @@
         window.__mediaSync = syncMedia;
         window.__mediaCommand = (cmd) => {
             if (cmd === 'play') {
-                if (AUDIO_EL && !PLAYING) {
+                if (SC_WIDGET_ACTIVE && SC_WIDGET) {
+                    try { SC_WIDGET.play(); } catch (error) { console.warn('[SCWave] widget play failed:', error); }
+                } else if (AUDIO_EL && !PLAYING) {
                     const result = AUDIO_EL.play();
                     if (result && result.catch) result.catch(error => {
                         console.warn('[SCWave] media command play rejected:', error);
@@ -2338,7 +2363,9 @@
                 }
             } else if (cmd === 'pause') {
                 WANT_PLAY = false;
-                if (AUDIO_EL && PLAYING) AUDIO_EL.pause();
+                if (SC_WIDGET_ACTIVE && SC_WIDGET) {
+                    try { SC_WIDGET.pause(); } catch (error) { console.warn('[SCWave] widget pause failed:', error); }
+                } else if (AUDIO_EL && PLAYING) AUDIO_EL.pause();
             } else if (cmd === 'next') nextTrack();
             else if (cmd === 'prev') prevTrack();
             else if (cmd === 'like') toggleLike();
@@ -2881,6 +2908,167 @@
             HLS_TRACK_ID = null;
         }
 
+        function clearOfficialWidget() {
+            const previousWidget = SC_WIDGET;
+            SC_WIDGET_ACTIVE = false;
+            SC_WIDGET = null;
+            SC_WIDGET_TRACK_ID = null;
+            SC_WIDGET_POSITION = 0;
+            const player = $('#player');
+            const wrap = $('#scWidgetWrap');
+            const iframe = $('#scWidget');
+            if (player) player.classList.remove('sc-widget-active');
+            if (wrap) wrap.hidden = true;
+            if (previousWidget) {
+                try { previousWidget.pause(); } catch (e) {}
+            }
+            if (iframe) iframe.src = 'about:blank';
+        }
+
+        function ensureSoundCloudWidgetApi() {
+            if (window.SC && typeof window.SC.Widget === 'function') {
+                return Promise.resolve(window.SC);
+            }
+            if (SC_WIDGET_API_PROMISE) return SC_WIDGET_API_PROMISE;
+            SC_WIDGET_API_PROMISE = new Promise((resolve, reject) => {
+                const script = document.createElement('script');
+                script.src = 'https://w.soundcloud.com/player/api.js';
+                script.async = true;
+                script.onload = () => {
+                    if (window.SC && typeof window.SC.Widget === 'function') resolve(window.SC);
+                    else reject(new Error('SoundCloud Widget API не инициализировался'));
+                };
+                script.onerror = () => reject(new Error('Не удалось загрузить SoundCloud Widget API'));
+                document.head.appendChild(script);
+            }).catch(error => {
+                SC_WIDGET_API_PROMISE = null;
+                throw error;
+            });
+            return SC_WIDGET_API_PROMISE;
+        }
+
+        function setWidgetPlaybackState(playing) {
+            if (!SC_WIDGET_ACTIVE) return;
+            PLAYING = !!playing;
+            STARTED = PLAYING;
+            WANT_PLAY = PLAYING;
+            document.body.classList.toggle('playing', PLAYING);
+            $('#bPlay').innerHTML = ic(PLAYING ? 'pause' : 'play');
+            setVizCapture(false);
+            syncMedia();
+            if (LYRICS_OPEN) {
+                setAudioAnchor(SC_WIDGET_POSITION);
+                if (PLAYING) startLyricsLoop();
+                else syncLyricsNow(false);
+            }
+        }
+
+        function showOfficialWidget(track, token, reason) {
+            if (!track || token !== LOAD_TOKEN) return;
+            clearHlsPlayback();
+            WANT_PLAY = false;
+            if (AUDIO_EL) {
+                AUDIO_EL.pause();
+                AUDIO_EL.removeAttribute('src');
+                AUDIO_EL.load();
+                AUDIO_EL.dataset.streamMode = 'widget';
+            }
+
+            const iframe = $('#scWidget');
+            const wrap = $('#scWidgetWrap');
+            const player = $('#player');
+            const trackUrl = track.url || ('https://api.soundcloud.com/tracks/' + encodeURIComponent(track.id));
+            if (!iframe || !wrap || !player || !trackUrl) {
+                toast('Не удалось открыть официальный плеер SoundCloud.', true);
+                if (track.url) openExternal(track.url);
+                return;
+            }
+
+            const params = new URLSearchParams({
+                url: trackUrl,
+                auto_play: 'false',
+                hide_related: 'true',
+                show_comments: 'false',
+                show_user: 'true',
+                show_reposts: 'false',
+                visual: 'false',
+                show_teaser: 'false',
+                enable_api: 'true'
+            });
+            if (window.location.origin && window.location.origin !== 'null') {
+                params.set('origin', window.location.origin);
+            }
+            iframe.src = 'https://w.soundcloud.com/player/?' + params.toString();
+            $('#scWidgetOpen').href = track.url || trackUrl;
+            player.classList.add('sc-widget-active');
+            wrap.hidden = false;
+            SC_WIDGET_TRACK_ID = String(track.id);
+            SC_WIDGET_ACTIVE = false;
+            SC_WIDGET = null;
+            SC_WIDGET_POSITION = 0;
+            PLAYING = false;
+            STARTED = false;
+            $('#bPlay').innerHTML = ic('play');
+            document.body.classList.remove('playing');
+            setVizCapture(false);
+            syncMedia();
+
+            toast('Этот трек защищён SoundCloud. Нажми Play во встроенном официальном плеере.', false);
+
+            // The iframe is already usable without this API. The API only keeps
+            // SCWave's play state, lyrics clock and media-session buttons in sync.
+            ensureSoundCloudWidgetApi().then(SC => {
+                if (token !== LOAD_TOKEN || SC_WIDGET_TRACK_ID !== String(track.id)) return;
+                const widget = SC.Widget(iframe);
+                SC_WIDGET = widget;
+                SC_WIDGET_ACTIVE = true;
+                const events = SC.Widget.Events || {};
+
+                if (events.PLAY) widget.bind(events.PLAY, () => {
+                    if (SC_WIDGET !== widget || !SC_WIDGET_ACTIVE) return;
+                    setWidgetPlaybackState(true);
+                    try {
+                        widget.getDuration(ms => {
+                            if (SC_WIDGET !== widget || !Number.isFinite(ms) || ms <= 0) return;
+                            track.dur = ms;
+                            $('#tTot').textContent = fmtTime(ms / 1000);
+                            syncMedia();
+                        });
+                    } catch (e) {}
+                });
+                if (events.PAUSE) widget.bind(events.PAUSE, () => {
+                    if (SC_WIDGET === widget && SC_WIDGET_ACTIVE) setWidgetPlaybackState(false);
+                });
+                if (events.FINISH) widget.bind(events.FINISH, () => {
+                    if (SC_WIDGET === widget && SC_WIDGET_ACTIVE && token === LOAD_TOKEN) {
+                        setWidgetPlaybackState(false);
+                        nextTrack();
+                    }
+                });
+                if (events.PLAY_PROGRESS) widget.bind(events.PLAY_PROGRESS, data => {
+                    if (SC_WIDGET !== widget || !SC_WIDGET_ACTIVE || !data) return;
+                    SC_WIDGET_POSITION = Math.max(0, Number(data.currentPosition) || 0) / 1000;
+                    $('#tCur').textContent = fmtTime(SC_WIDGET_POSITION);
+                    setAudioAnchor(SC_WIDGET_POSITION);
+                    if (LYRICS_OPEN) syncLyricsNow(false);
+                });
+                if (events.READY) widget.bind(events.READY, () => {
+                    if (SC_WIDGET !== widget || !SC_WIDGET_ACTIVE) return;
+                    try { widget.setVolume(Math.max(0, Math.min(100, Number(PREFS.volume) || 0))); } catch (e) {}
+                    try {
+                        widget.getDuration(ms => {
+                            if (SC_WIDGET !== widget || !Number.isFinite(ms) || ms <= 0) return;
+                            track.dur = ms;
+                            $('#tTot').textContent = fmtTime(ms / 1000);
+                            syncMedia();
+                        });
+                    } catch (e) {}
+                });
+            }).catch(error => {
+                console.warn('[SCWave] official SoundCloud widget API unavailable; iframe player remains available:', error);
+            });
+        }
+
         function showStreamFailure(track, code) {
             const statusURL = track && CFG.client_id
                 ? '/api/stream-status/' + encodeURIComponent(track.id) + '?client_id=' + encodeURIComponent(CFG.client_id)
@@ -2892,6 +3080,14 @@
             fetch(statusURL).then(r => r.json()).then(info => {
                 const formatsList = Array.isArray(info.formats) ? info.formats : [];
                 const hasProgressive = formatsList.some(value => String(value).startsWith('progressive/'));
+                if (info.encrypted_hls_available && !hasProgressive && !info.hls_available) {
+                    showOfficialWidget(track, LOAD_TOKEN, 'encrypted-hls');
+                    return;
+                }
+                if (Number(info.upstream_status) === 503 || Number(info.status) === 503) {
+                    showOfficialWidget(track, LOAD_TOKEN, 'upstream-503');
+                    return;
+                }
                 // Some SoundCloud tracks are HLS-only. In that case switch to
                 // HLS after diagnosis instead of reporting a false "no stream".
                 if (info.hls_available && !hasProgressive && !HLS_FAILED_IDS.has(String(track.id))) {
@@ -2906,7 +3102,10 @@
                     : (info.status ? ' (HTTP ' + info.status + ')' : '');
                 toast((info.message || info.error || 'SoundCloud не отдал аудиопоток.') +
                     stage + upstream + formats, true);
-            }).catch(() => toast('Не удалось проверить аудиопоток (код ' + code + ').', true));
+            }).catch(error => {
+                console.warn('[SCWave] stream diagnosis failed; falling back to official SoundCloud player:', error);
+                showOfficialWidget(track, LOAD_TOKEN, 'diagnostic-failed');
+            });
         }
 
         async function startHlsFallback(track, token, code) {
@@ -3099,6 +3298,7 @@
         }
 
         function primeAudio() {
+            clearOfficialWidget();
             // Call synchronously from a tap. iOS WebKit (and Telegram's WebView)
             // only allow later play() calls on an element that was started from a
             // user gesture, and wave building awaits network before it can play.
@@ -3135,6 +3335,7 @@
             }
 
             const token = ++LOAD_TOKEN;
+            clearOfficialWidget();
             clearHlsPlayback();
             WANT_PLAY = false;
             AUDIO_EL.pause();
@@ -3801,7 +4002,12 @@
                     if (line.time == null || !AUDIO_EL) return;
                     const t = QUEUE[IDX];
                     if (!t || !t.dur) return;
-                    AUDIO_EL.currentTime = Math.max(0, line.time);
+                    if (SC_WIDGET_ACTIVE && SC_WIDGET) {
+                        try { SC_WIDGET.seekTo(Math.max(0, line.time * 1000)); } catch (e) {}
+                        SC_WIDGET_POSITION = Math.max(0, line.time);
+                    } else {
+                        AUDIO_EL.currentTime = Math.max(0, line.time);
+                    }
                     setAudioAnchor(line.time);
                     setTimeout(() => {
                         if (LYRICS_OPEN) syncLyricsNow(true);
@@ -3822,7 +4028,7 @@
             const tickPos = () => {
                 if (!LYRICS_OPEN || !AUDIO_EL) return;
                 try {
-                    setAudioAnchor(AUDIO_EL.currentTime || 0);
+                    setAudioAnchor(SC_WIDGET_ACTIVE ? SC_WIDGET_POSITION : (AUDIO_EL.currentTime || 0));
                     renderKaraokeFrame();
                 } catch (e) {}
             };
@@ -3855,7 +4061,7 @@
         function syncLyricsNow(forceScroll = false) {
             if (!AUDIO_EL || !LYRICS_OPEN || !LYRICS_DATA.length) return;
             try {
-                setAudioAnchor(AUDIO_EL.currentTime || 0);
+                setAudioAnchor(SC_WIDGET_ACTIVE ? SC_WIDGET_POSITION : (AUDIO_EL.currentTime || 0));
                 renderKaraokeFrame(forceScroll);
             } catch (e) {}
         }
@@ -4331,6 +4537,16 @@
 
             bindAudioEvents();
             $('#bPlay').onclick = () => {
+                if (SC_WIDGET_ACTIVE && SC_WIDGET) {
+                    try {
+                        if (PLAYING) SC_WIDGET.pause();
+                        else SC_WIDGET.play();
+                    } catch (error) {
+                        console.warn('[SCWave] widget toggle failed:', error);
+                        toast('Нажми Play внутри плеера SoundCloud.', true);
+                    }
+                    return;
+                }
                 if (PLAYING && AUDIO_EL) {
                     WANT_PLAY = false;
                     AUDIO_EL.pause();
@@ -4346,6 +4562,16 @@
                 openExternal($('#scLink').dataset.href || $('#scLink').getAttribute('href'));
             });
             $('#bMute').onclick = () => {
+                if (SC_WIDGET_ACTIVE && SC_WIDGET) {
+                    const vol = +$('#vol').value;
+                    const next = vol > 0 ? 0 : Number($('#vol').dataset.last || PREFS.volume || 80);
+                    if (vol > 0) $('#vol').dataset.last = String(vol);
+                    try { SC_WIDGET.setVolume(next); } catch (e) {}
+                    $('#vol').value = next;
+                    $('#vol').style.setProperty('--p', next + '%');
+                    $('#bMute').innerHTML = next === 0 ? ic('mute') : ic('vol');
+                    return;
+                }
                 if (!AUDIO_EL) return;
                 const vol = +$('#vol').value;
                 if (vol > 0) {
@@ -4387,7 +4613,11 @@
             vol.addEventListener('input', () => {
                 const v = +vol.value;
                 vol.style.setProperty('--p', v + '%');
-                if (AUDIO_EL) AUDIO_EL.volume = Math.max(0, Math.min(1, v / 100));
+                if (SC_WIDGET_ACTIVE && SC_WIDGET) {
+                    try { SC_WIDGET.setVolume(v); } catch (e) {}
+                } else if (AUDIO_EL) {
+                    AUDIO_EL.volume = Math.max(0, Math.min(1, v / 100));
+                }
                 PREFS.volume = v;
                 savePrefs();
                 $('#bMute').innerHTML = v === 0 ? ic('mute') : ic('vol');
