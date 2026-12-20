@@ -131,8 +131,8 @@ afterEach(() => {
   globalThis.fetch = ORIGINAL_FETCH;
 });
 
-async function expect503(response) {
-  assert.equal(response.status, 503);
+async function expectHttpError(response, status) {
+  assert.equal(response.status, status);
   assert.match(response.headers.get("Content-Type"), /^application\/json/);
   const body = await response.json();
   assert.equal(typeof body.error, "string");
@@ -140,30 +140,31 @@ async function expect503(response) {
   return body;
 }
 
-test("network failure to api-v2.soundcloud.com returns 503 JSON, not a thrown error", async () => {
+test("network failure to api-v2.soundcloud.com returns 502 JSON with the network reason", async () => {
   const worker = await loadWorker();
   installSoundCloud({ apiThrows: true });
   const env = { ASSETS: fakeAssets(), CLIENT_ID_CACHE: fakeKV({ client_id: VALID_ID }) };
   const response = await worker.fetch(new Request(`${BASE}/api/stream/${TRACK_ID}?client_id=${VALID_ID}`), env);
-  const body = await expect503(response);
+  const body = await expectHttpError(response, 502);
   assert.equal(body.error, "soundcloud_unreachable");
+  assert.match(body.message, /socket hang up/);
 });
 
-test("non-2xx from SoundCloud API returns 503 JSON on the generic proxy", async () => {
+test("non-2xx from SoundCloud API preserves the upstream HTTP status on the generic proxy", async () => {
   const worker = await loadWorker();
   globalThis.fetch = async () => new Response("missing", { status: 404 });
   const env = { ASSETS: fakeAssets() };
   const response = await worker.fetch(new Request(`${BASE}/api/tracks/9`), env);
-  const body = await expect503(response);
+  const body = await expectHttpError(response, 404);
   assert.equal(body.error, "soundcloud_http_error");
   assert.match(body.message, /404/);
 });
 
-test("client_id scrape failure from the homepage returns 503", async () => {
+test("client_id scrape failure preserves the homepage HTTP status", async () => {
   const worker = await loadWorker();
   installSoundCloud({ homepageStatus: 500 });
   const env = { ASSETS: fakeAssets(), CLIENT_ID_CACHE: fakeKV() };
-  await expect503(await worker.fetch(new Request(`${BASE}/api/client-id`), env));
+  await expectHttpError(await worker.fetch(new Request(`${BASE}/api/client-id`), env), 500);
 });
 
 test("client_id discovery finds IDs in current SoundCloud script bundles", async () => {
@@ -359,12 +360,12 @@ test("a direct progressive redirect is resolved to the final SoundCloud CDN URL"
   assert.ok(calls.some(url => url.startsWith("https://cf-media.sndcdn.com/audio.mp3?sig=redirect")));
 });
 
-test("audio proxy returns 503 JSON when the CDN fails", async () => {
+test("audio proxy preserves the CDN HTTP status when the CDN fails", async () => {
   const worker = await loadWorker();
   installSoundCloud({ cdnMode: "fail" });
   const env = { ASSETS: fakeAssets(), CLIENT_ID_CACHE: fakeKV({ client_id: VALID_ID }) };
   const response = await worker.fetch(new Request(`${BASE}/api/stream/${TRACK_ID}?client_id=${VALID_ID}`), env);
-  await expect503(response);
+  await expectHttpError(response, 500);
 });
 
 test("two transient SoundCloud metadata 503 responses are retried before HLS succeeds", async () => {
@@ -430,13 +431,15 @@ test("encrypted-HLS-only tracks are diagnosed as protected and are not treated a
   const statusResponse = await worker.fetch(new Request(
     `${BASE}/api/stream-status/${TRACK_ID}?client_id=${VALID_ID}`
   ), env);
-  assert.equal(statusResponse.status, 200);
+  assert.equal(statusResponse.status, 415);
   const status = await statusResponse.json();
   assert.equal(status.stage, "transcoding");
   assert.equal(status.hls_available, false);
   assert.equal(status.encrypted_hls_available, true);
-  assert.match(status.error, /encrypted-HLS/);
-  assert.match(status.error, /ключей\/лицензий/);
+  assert.equal(status.code, "drm_protected_stream");
+  assert.equal(status.error, "drm_protected_stream");
+  assert.equal(status.drm_protected, true);
+  assert.match(status.message, /DRM/);
 
   const hlsResponse = await worker.fetch(new Request(
     `${BASE}/api/stream-hls/${TRACK_ID}?client_id=${VALID_ID}`
@@ -444,7 +447,8 @@ test("encrypted-HLS-only tracks are diagnosed as protected and are not treated a
   assert.equal(hlsResponse.status, 415);
   const hlsError = await hlsResponse.json();
   assert.equal(hlsError.encrypted_hls_available, true);
-  assert.match(hlsError.error, /encrypted-HLS/);
+  assert.equal(hlsError.code, "drm_protected_stream");
+  assert.match(hlsError.message, /encrypted-HLS/);
 });
 
 test("an HLS upstream 503 preserves the error without advertising a nonexistent progressive fallback", async () => {
@@ -464,6 +468,73 @@ test("an HLS upstream 503 preserves the error without advertising a nonexistent 
   assert.equal(body.upstream_status, 503);
   assert.equal(body.fallback, undefined);
   assert.match(body.message, /HTTP 503/);
+});
+
+test("clear HLS is selected when progressive is absent and encrypted variants are ignored", async () => {
+  const worker = await loadWorker();
+  installSoundCloud({
+    transcodings: [
+      { format: { protocol: "hls", mime_type: 'audio/mp4; codecs="mp4a.40.2"' },
+        url: "https://api-v2.soundcloud.com/media/hls" },
+      { format: { protocol: "hls", mime_type: "audio/mpegurl" },
+        url: "https://api-v2.soundcloud.com/media/hls" },
+      { format: { protocol: "cbc-encrypted-hls", mime_type: "audio/mp4" },
+        url: "https://api-v2.soundcloud.com/media/encrypted" },
+      { format: { protocol: "ctr-encrypted-hls", mime_type: "audio/mpegurl" },
+        url: "https://api-v2.soundcloud.com/media/encrypted-mpegurl" }
+    ]
+  });
+  const env = { ASSETS: fakeAssets(), CLIENT_ID_CACHE: fakeKV({ client_id: VALID_ID }) };
+  const response = await worker.fetch(new Request(
+    `${BASE}/api/stream-status/${TRACK_ID}?client_id=${VALID_ID}`
+  ), env);
+  assert.equal(response.status, 200);
+  const status = await response.json();
+  assert.equal(status.stage, "transcoding");
+  assert.equal(status.playback, "hls");
+  assert.equal(status.hls_available, true);
+  assert.equal(status.encrypted_hls_available, true);
+  assert.equal(status.error, null);
+  assert.equal(status.code, null);
+});
+
+test("a failed progressive CDN lookup selects a clear HLS fallback when available", async () => {
+  const worker = await loadWorker();
+  installSoundCloud({ cdnMode: "fail" });
+  const env = { ASSETS: fakeAssets(), CLIENT_ID_CACHE: fakeKV({ client_id: VALID_ID }) };
+  const response = await worker.fetch(new Request(
+    `${BASE}/api/stream-status/${TRACK_ID}?client_id=${VALID_ID}`
+  ), env);
+  assert.equal(response.status, 200);
+  const status = await response.json();
+  assert.equal(status.playback, "hls");
+  assert.equal(status.hls_available, true);
+  assert.equal(status.error, null);
+  assert.match(status.progressive_error, /HTTP 500/);
+});
+
+test("HLS segment resources are proxied by the Worker and preserve Range and SoundCloud headers", async () => {
+  const worker = await loadWorker();
+  const calls = installSoundCloud();
+  const env = { ASSETS: fakeAssets(), CLIENT_ID_CACHE: fakeKV({ client_id: VALID_ID }) };
+  const playlistResponse = await worker.fetch(new Request(
+    `${BASE}/api/stream-hls/${TRACK_ID}?client_id=${VALID_ID}`
+  ), env);
+  const playlist = await playlistResponse.text();
+  const segmentPath = playlist.match(/^(\/api\/hls-resource\?url=[^\s]+)$/m);
+  assert.ok(segmentPath, "playlist segment URI is rewritten to the Worker");
+  const segmentResponse = await worker.fetch(new Request(new URL(segmentPath[1], BASE), {
+    headers: { Range: "bytes=0-9" }
+  }), env);
+  assert.equal(segmentResponse.status, 206);
+  assert.equal(segmentResponse.headers.get("Content-Range"), "bytes 0-9/100");
+  assert.equal((await segmentResponse.arrayBuffer()).byteLength, 10);
+  const segmentRequest = calls.find(call => call.url.includes("/seg1.ts"));
+  assert.ok(segmentRequest);
+  assert.equal(segmentRequest.headers.get("Range"), "bytes=0-9");
+  assert.match(segmentRequest.headers.get("User-Agent"), /Chrome/);
+  assert.equal(segmentRequest.headers.get("Referer"), "https://soundcloud.com/");
+  assert.equal(segmentRequest.headers.get("Origin"), "https://soundcloud.com");
 });
 
 test("stream diagnostics resolve progressive JSON to the CDN before probing audio", async () => {

@@ -1,6 +1,6 @@
 const SOUNDCLOUD_API = "https://api-v2.soundcloud.com";
 const SOUNDCLOUD_HOME = "https://soundcloud.com/";
-const USER_AGENT = "Mozilla/5.0 (compatible; SCWave/1.0)";
+const USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
 // The public client_id is cached in the KV namespace bound as CLIENT_ID_CACHE.
 // Without that binding it falls back to a per-isolate cache with the same TTL.
@@ -43,19 +43,29 @@ class ProxyError extends Error {
 
 function errorResponse(error, extra = {}) {
   if (error instanceof ProxyError) {
-    return jsonResponse({ error: error.message, ...error.extra, ...extra }, error.status);
+    return jsonResponse({
+      error: error.extra.code || error.message,
+      message: error.message,
+      ...error.extra,
+      ...extra
+    }, error.status);
   }
   const code = error instanceof SoundCloudError ? error.code : "soundcloud_unavailable";
-  const message = error instanceof SoundCloudError ? error.message : "SoundCloud request failed";
+  const message = error instanceof Error && error.message
+    ? error.message
+    : "SoundCloud request failed";
   const upstreamStatus = error instanceof SoundCloudError && Number.isInteger(error.upstreamStatus)
     ? error.upstreamStatus
     : null;
+  const status = upstreamStatus && upstreamStatus >= 400 && upstreamStatus <= 599
+    ? upstreamStatus
+    : (code === "soundcloud_timeout" ? 504 : 502);
   return jsonResponse({
     error: code,
     message,
     ...(upstreamStatus ? { upstream_status: upstreamStatus } : {}),
     ...extra
-  }, 503);
+  }, status);
 }
 
 function isRejectedClientId(error) {
@@ -80,7 +90,10 @@ async function scFetch(url, init, what) {
     if (error && error.name === "AbortError") {
       throw new SoundCloudError("soundcloud_timeout", what + " timed out");
     }
-    throw new SoundCloudError("soundcloud_unreachable", what + " failed: SoundCloud is unreachable");
+    const reason = error && typeof error.message === "string" && error.message
+      ? error.message
+      : "network request failed";
+    throw new SoundCloudError("soundcloud_unreachable", what + " failed: " + reason);
   } finally {
     clearTimeout(timer);
   }
@@ -433,18 +446,40 @@ async function diagnoseStream(trackId, clientId) {
     if (!progressive) {
       const hlsAvailable = transcodings.some(isClearHlsTranscoding);
       const encryptedHlsAvailable = transcodings.some(isEncryptedHlsTranscoding);
-      const error = !hlsAvailable && encryptedHlsAvailable
-        ? "SoundCloud предоставил только защищённые encrypted-HLS (CENC/CTR/CBC), без progressive и обычного HLS. SCWave пока не поддерживает получение ключей/лицензий для этих потоков."
-        : "SoundCloud не предоставил progressive-аудиопоток";
-      return jsonResponse({
+      const common = {
         stage: "transcoding",
         streamable: track.streamable,
         access: track.access,
         formats,
         hls_available: hlsAvailable,
-        encrypted_hls_available: encryptedHlsAvailable,
-        error
-      });
+        encrypted_hls_available: encryptedHlsAvailable
+      };
+      if (hlsAvailable) {
+        return jsonResponse({
+          ...common,
+          playback: "hls",
+          error: null,
+          code: null,
+          message: "Progressive-поток недоступен; доступен незашифрованный HLS."
+        });
+      }
+      if (encryptedHlsAvailable) {
+        const message = "Трек защищён DRM: SoundCloud предоставил только encrypted-HLS (CBC/CTR), без незашифрованного потока.";
+        return jsonResponse({
+          ...common,
+          error: "drm_protected_stream",
+          code: "drm_protected_stream",
+          drm_protected: true,
+          message
+        }, 415);
+      }
+      const message = "SoundCloud не предоставил ни progressive-, ни незашифрованный HLS-поток.";
+      return jsonResponse({
+        ...common,
+        error: "stream_unavailable",
+        code: "stream_unavailable",
+        message
+      }, 415);
     }
 
     // Match production playback: resolve the transcoding JSON to its signed CDN
@@ -460,6 +495,25 @@ async function diagnoseStream(trackId, clientId) {
     } else if (/text\/html|application\/json/i.test(contentType)) {
       message = "SoundCloud returned an error document instead of audio";
     }
+    const hlsAvailable = transcodings.some(isClearHlsTranscoding);
+    const encryptedHlsAvailable = transcodings.some(isEncryptedHlsTranscoding);
+    if (message && hlsAvailable) {
+      await discardBody(upstream);
+      return jsonResponse({
+        stage: "transcoding",
+        playback: "hls",
+        streamable: track.streamable,
+        access: track.access,
+        formats,
+        hls_available: true,
+        encrypted_hls_available: encryptedHlsAvailable,
+        error: null,
+        code: null,
+        message: "Progressive-поток SoundCloud недоступен; переключение на незашифрованный HLS.",
+        progressive_error: message,
+        progressive_upstream_status: upstream.ok ? null : upstream.status
+      });
+    }
     const result = {
       stage: "audio_stream",
       status: upstream.status,
@@ -467,8 +521,8 @@ async function diagnoseStream(trackId, clientId) {
       streamable: track.streamable,
       access: track.access,
       formats,
-      hls_available: transcodings.some(isClearHlsTranscoding),
-      encrypted_hls_available: transcodings.some(isEncryptedHlsTranscoding),
+      hls_available: hlsAvailable,
+      encrypted_hls_available: encryptedHlsAvailable,
       error: message,
       ...(upstream.ok ? {} : { upstream_status: upstream.status })
     };
@@ -479,17 +533,45 @@ async function diagnoseStream(trackId, clientId) {
       item && item.format ? item.format.protocol + "/" + item.format.mime_type : "unknown"
     );
     const upstreamStatus = error instanceof SoundCloudError ? error.upstreamStatus : null;
+    const errorCode = error instanceof ProxyError
+      ? (error.extra.code || "track_not_streamable")
+      : error instanceof SoundCloudError ? error.code : "soundcloud_unavailable";
+    const message = error && error.message ? error.message : "SoundCloud stream check failed";
+    const hlsAvailable = transcodings.some(isClearHlsTranscoding);
+    const encryptedHlsAvailable = transcodings.some(isEncryptedHlsTranscoding);
+    if (hlsAvailable && stage !== "metadata") {
+      return jsonResponse({
+        stage: "transcoding",
+        playback: "hls",
+        streamable: track ? track.streamable : null,
+        access: track ? track.access : null,
+        formats,
+        hls_available: true,
+        encrypted_hls_available: encryptedHlsAvailable,
+        error: null,
+        code: null,
+        message: "Progressive-поток SoundCloud не удалось получить; переключение на незашифрованный HLS.",
+        progressive_error: errorCode,
+        progressive_message: message,
+        ...(upstreamStatus ? { progressive_upstream_status: upstreamStatus } : {})
+      });
+    }
+    const status = error instanceof ProxyError
+      ? error.status
+      : (upstreamStatus && upstreamStatus >= 400 && upstreamStatus <= 599
+        ? upstreamStatus
+        : (errorCode === "soundcloud_timeout" ? 504 : 502));
     return jsonResponse({
       stage,
       streamable: track ? track.streamable : null,
       access: track ? track.access : null,
       formats,
-      error: error instanceof ProxyError ? "track_not_streamable" :
-        error instanceof SoundCloudError ? error.code : "soundcloud_unavailable",
-      message: error && error.message ? error.message : "SoundCloud stream check failed",
+      error: errorCode,
+      code: errorCode,
+      message,
       ...(upstreamStatus ? { upstream_status: upstreamStatus } : {}),
       ...(error instanceof ProxyError ? { status: error.status } : {})
-    });
+    }, status);
   }
 }
 
@@ -500,7 +582,11 @@ function isAllowedSoundCloudHost(hostname) {
     hostname.endsWith(".soundcloud.com");
 }
 function isClearHlsTranscoding(item) {
-  return !!(item && item.format && item.format.protocol === "hls" && typeof item.url === "string");
+  const protocol = item && item.format && item.format.protocol;
+  return typeof protocol === "string" &&
+    protocol.toLowerCase() === "hls" &&
+    !protocol.toLowerCase().includes("encrypted-hls") &&
+    typeof item.url === "string";
 }
 function isEncryptedHlsTranscoding(item) {
   const protocol = item && item.format && item.format.protocol;
@@ -587,7 +673,11 @@ function rewriteHlsPlaylist(source, baseUrl) {
   return source.split(/\r?\n/).map(line => {
     const trimmed = line.trim();
     if (!trimmed) return line;
-    if (trimmed.startsWith("#")) return line.replace(/URI="([^"]+)"/g, (_, uri) => 'URI="' + rewrite(uri) + '"');
+    if (trimmed.startsWith("#")) {
+      return line.replace(/(\bURI=)(["'])(.*?)\2/g, (_, key, quote, uri) =>
+        key + quote + rewrite(uri) + quote
+      );
+    }
     return rewrite(line);
   }).join("\n");
 }
@@ -605,7 +695,13 @@ async function handleHlsResource(request) {
     const upstream = await scFetchOk(target.toString(), { method: request.method, headers, redirect: "follow" }, "SoundCloud HLS resource request");
     const contentType = upstream.headers.get("Content-Type") || "";
     const finalUrl = upstream.url || target.toString();
-    const isPlaylist = contentType.toLowerCase().includes("mpegurl") || /\.m3u8(?:$|[?])/i.test(finalUrl);
+    let finalHost;
+    try { finalHost = new URL(finalUrl).hostname; } catch (_) { finalHost = ""; }
+    if (!isAllowedSoundCloudHost(finalHost)) {
+      await discardBody(upstream);
+      throw new SoundCloudError("soundcloud_invalid_response", "SoundCloud HLS resource redirected to an unsupported host");
+    }
+    const isPlaylist = /mpegurl/i.test(contentType) || /\.m3u8(?:$|[?])/i.test(finalUrl);
     if (isPlaylist && request.method !== "HEAD") {
       const body = await upstream.text();
       if (!body.trimStart().startsWith("#EXTM3U")) throw new SoundCloudError("soundcloud_invalid_response", "SoundCloud returned an invalid HLS playlist");
@@ -667,8 +763,8 @@ async function buildHlsPlaylist(request, trackId, clientId) {
     const formats = transcodings.map(item => item && item.format ? item.format.protocol + "/" + item.format.mime_type : "unknown");
     if (encryptedCandidates.length) {
       throw new ProxyError(415,
-        "SoundCloud предоставил только защищённые encrypted-HLS (CENC/CTR/CBC). SCWave не поддерживает получение ключей/лицензий для этих потоков.",
-        { encrypted_hls_available: true, formats }
+        "Трек защищён DRM: доступны только encrypted-HLS потоки CBC/CTR. Воспроизведение защищённого потока в SCWave не поддерживается.",
+        { code: "drm_protected_stream", drm_protected: true, encrypted_hls_available: true, formats }
       );
     }
     throw new ProxyError(415, "SoundCloud не предоставил HLS-поток для этого трека", {

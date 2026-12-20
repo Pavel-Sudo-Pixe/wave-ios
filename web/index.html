@@ -3019,7 +3019,11 @@
             setVizCapture(false);
             syncMedia();
 
-            toast('Этот трек защищён SoundCloud. Нажми Play во встроенном официальном плеере.', false);
+            if (reason === 'drm-protected' || reason === 'encrypted-hls') {
+                toast('Трек защищён DRM SoundCloud (encrypted-HLS). Встроенный официальный плеер используется как безопасный fallback.', true);
+            } else {
+                toast('Этот трек недоступен для прямого воспроизведения. Используется официальный плеер SoundCloud.', false);
+            }
 
             // The iframe is already usable without this API. The API only keeps
             // SCWave's play state, lyrics clock and media-session buttons in sync.
@@ -3093,18 +3097,18 @@
                 const hasClearHls = !!info.hls_available ||
                     formatsList.some(value => String(value).startsWith('hls/'));
                 if (hasEncryptedHls && !hasProgressive && !hasClearHls) {
-                    showOfficialWidget(track, diagnosisToken, 'encrypted-hls');
+                    showOfficialWidget(track, diagnosisToken, 'drm-protected');
+                    return;
+                }
+                // HLS is selected when progressive is absent or the Worker confirms it is unusable.
+                if (info.hls_available && hasClearHls && !HLS_FAILED_IDS.has(String(track.id)) &&
+                    (info.playback === 'hls' || !hasProgressive)) {
+                    toast('Переключаюсь на незашифрованный HLS-поток SoundCloud…');
+                    startHlsFallback(track, diagnosisToken, code);
                     return;
                 }
                 if (Number(info.upstream_status) === 503 || Number(info.status) === 503) {
                     showOfficialWidget(track, diagnosisToken, 'upstream-503');
-                    return;
-                }
-                // Some SoundCloud tracks are HLS-only. In that case switch to
-                // HLS after diagnosis instead of reporting a false "no stream".
-                if (info.hls_available && !hasProgressive && !HLS_FAILED_IDS.has(String(track.id))) {
-                    toast('У трека нет progressive-версии. Переключаюсь на HLS…');
-                    startHlsFallback(track, diagnosisToken, code);
                     return;
                 }
                 const formats = formatsList.length ? ' Форматы: ' + formatsList.join(', ') + '.' : '';
@@ -3154,7 +3158,9 @@
                 });
             };
 
-            const hlsLibrary = window.Hls || await ensureHlsLibrary().catch(() => null);
+            const hlsLibrary = isIOSNativeHlsHost()
+                ? null
+                : (window.Hls || await ensureHlsLibrary().catch(() => null));
             if (hlsLibrary && hlsLibrary.isSupported()) {
                 clearHlsPlayback();
                 AUDIO_EL.pause();
@@ -3208,13 +3214,25 @@
                     let manifestError = null;
                     try { manifestError = responseText ? JSON.parse(responseText) : null; } catch (e) {}
 
+                    if (status === 415 && manifestError &&
+                        (manifestError.code === 'drm_protected_stream' || manifestError.drm_protected)) {
+                        HLS_FAILED_IDS.add(String(track.id));
+                        showOfficialWidget(track, token, 'drm-protected');
+                        return;
+                    }
+
                     // Some SoundCloud tracks expose only a progressive stream.
                     // A 415 from our HLS route explicitly advertises that fallback;
                     // switch formats automatically instead of leaving playback stopped.
                     if (HLS_ONLY_IDS.has(String(track.id))) {
                         HLS_FAILED_IDS.add(String(track.id));
                         const statusText = status ? ' HTTP ' + status : '';
-                        const detailText = responseText ? ': ' + responseText : '';
+                        const detail = manifestError && manifestError.message
+                            ? manifestError.message
+                            : (manifestError && manifestError.error
+                                ? manifestError.error
+                                : responseText);
+                        const detailText = detail ? ': ' + String(detail).replace(/\s+/g, ' ').slice(0, 180) : '';
                         toast('SoundCloud не загрузил HLS-манифест' + statusText + detailText, true);
                         return;
                     }
