@@ -416,7 +416,7 @@ async function diagnoseStream(trackId, clientId) {
       const hlsAvailable = transcodings.some(isClearHlsTranscoding);
       const encryptedHlsAvailable = transcodings.some(isEncryptedHlsTranscoding);
       const error = !hlsAvailable && encryptedHlsAvailable
-        ? "SoundCloud предоставил только защищённые encrypted-HLS (CTR/CBC), без progressive и обычного HLS. SCWave пока не поддерживает получение ключей/лицензий для этих потоков."
+        ? "SoundCloud предоставил только защищённые encrypted-HLS (CENC/CTR/CBC), без progressive и обычного HLS. SCWave пока не поддерживает получение ключей/лицензий для этих потоков."
         : "SoundCloud не предоставил progressive-аудиопоток";
       return jsonResponse({
         stage: "transcoding",
@@ -643,7 +643,7 @@ async function buildHlsPlaylist(request, trackId, clientId) {
     const formats = transcodings.map(item => item && item.format ? item.format.protocol + "/" + item.format.mime_type : "unknown");
     if (encryptedCandidates.length) {
       throw new ProxyError(415,
-        "SoundCloud предоставил только защищённые encrypted-HLS (CTR/CBC). SCWave не поддерживает получение ключей/лицензий для этих потоков.",
+        "SoundCloud предоставил только защищённые encrypted-HLS (CENC/CTR/CBC). SCWave не поддерживает получение ключей/лицензий для этих потоков.",
         { encrypted_hls_available: true, formats }
       );
     }
