@@ -2882,9 +2882,14 @@
             }
             fetch(statusURL).then(r => r.json()).then(info => {
                 const formats = Array.isArray(info.formats) && info.formats.length
-                    ? ' Доступные форматы: ' + info.formats.join(', ') + '.'
+                    ? ' Форматы: ' + info.formats.join(', ') + '.'
                     : '';
-                toast((info.message || info.error || 'SoundCloud не отдал аудиопоток.') + formats, true);
+                const stage = info.stage ? ' [этап: ' + info.stage + ']' : '';
+                const upstream = info.upstream_status
+                    ? ' (ответ SoundCloud HTTP ' + info.upstream_status + ')'
+                    : (info.status ? ' (HTTP ' + info.status + ')' : '');
+                toast((info.message || info.error || 'SoundCloud не отдал аудиопоток.') +
+                    stage + upstream + formats, true);
             }).catch(() => toast('Не удалось проверить аудиопоток (код ' + code + ').', true));
         }
 
