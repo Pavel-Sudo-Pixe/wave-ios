@@ -2890,6 +2890,12 @@
 
         async function startHlsFallback(track, token, code) {
             if (!track || token !== LOAD_TOKEN) return;
+            // Do not bounce endlessly between HLS and progressive when both
+            // transports have already failed for this track.
+            if (HLS_FAILED_IDS.has(String(track.id))) {
+                showStreamFailure(track, code);
+                return;
+            }
             if (!CFG.client_id) {
                 showStreamFailure(track, code);
                 return;
@@ -2972,9 +2978,11 @@
                     // Some SoundCloud tracks expose only a progressive stream.
                     // A 415 from our HLS route explicitly advertises that fallback;
                     // switch formats automatically instead of leaving playback stopped.
-                    if (status === 415 && manifestError && manifestError.fallback === 'progressive') {
+                    if ((status === 415 && manifestError && manifestError.fallback === 'progressive') ||
+                        (status >= 500 && status <= 599)) {
                         HLS_FAILED_IDS.add(String(track.id));
-                        toast('У этого трека нет HLS. Переключаюсь на обычный аудиопоток…');
+                        toast('HLS вернул ошибку' + (status ? ' HTTP ' + status : '') +
+                            '. Пробую обычный аудиопоток…');
                         playCurrent();
                         return;
                     }
