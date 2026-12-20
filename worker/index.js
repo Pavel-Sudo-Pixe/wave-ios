@@ -632,26 +632,45 @@ async function buildHlsPlaylist(request, trackId, clientId) {
       : null,
     formats: transcodings.map(item => item && item.format ? item.format.protocol + "/" + item.format.mime_type : "unknown")
   });
-  const transcodingURL = addTrackAuth(hls.url, clientId, track);
-  if (transcodingURL.hostname !== "api-v2.soundcloud.com") throw new SoundCloudError("soundcloud_invalid_response", "Unexpected SoundCloud transcoding host");
-  let playlistResponse = await scFetchOk(transcodingURL.toString(), {
-    headers: { "Accept": "application/vnd.apple.mpegurl, application/json, */*", "Origin": "https://soundcloud.com", "Referer": "https://soundcloud.com/", "User-Agent": USER_AGENT },
-    redirect: "follow"
-  }, "SoundCloud HLS transcoding request");
-  const responseType = playlistResponse.headers.get("Content-Type") || "";
-  if (responseType.toLowerCase().includes("json")) {
-    const payload = await readJson(playlistResponse, "SoundCloud HLS transcoding");
-    if (!payload || typeof payload.url !== "string") throw new SoundCloudError("soundcloud_invalid_response", "SoundCloud did not return an HLS playlist URL");
-    const finalURL = new URL(payload.url);
-    if (!isAllowedSoundCloudHost(finalURL.hostname)) throw new SoundCloudError("soundcloud_invalid_response", "Unexpected SoundCloud HLS host");
-    playlistResponse = await scFetchOk(finalURL.toString(), {
-      headers: { "Accept": "application/vnd.apple.mpegurl, */*", "Origin": "https://soundcloud.com", "Referer": "https://soundcloud.com/", "User-Agent": USER_AGENT },
-      redirect: "follow"
-    }, "SoundCloud HLS playlist request");
+  let lastError = null;
+  // SoundCloud can publish several HLS variants for the same track. A
+  // particular transcoding endpoint may be temporarily unavailable (503),
+  // so try every advertised HLS variant before failing the track.
+  for (const hls of candidates) {
+    try {
+      const transcodingURL = addTrackAuth(hls.url, clientId, track);
+      if (transcodingURL.hostname !== "api-v2.soundcloud.com") {
+        throw new SoundCloudError("soundcloud_invalid_response", "Unexpected SoundCloud transcoding host");
+      }
+      let playlistResponse = await scFetchOk(transcodingURL.toString(), {
+        headers: { "Accept": "application/vnd.apple.mpegurl, application/json, */*", "Origin": "https://soundcloud.com", "Referer": "https://soundcloud.com/", "User-Agent": USER_AGENT },
+        redirect: "follow"
+      }, "SoundCloud HLS transcoding request");
+      const responseType = playlistResponse.headers.get("Content-Type") || "";
+      if (responseType.toLowerCase().includes("json")) {
+        const payload = await readJson(playlistResponse, "SoundCloud HLS transcoding");
+        if (!payload || typeof payload.url !== "string") {
+          throw new SoundCloudError("soundcloud_invalid_response", "SoundCloud did not return an HLS playlist URL");
+        }
+        const finalURL = new URL(payload.url);
+        if (!isAllowedSoundCloudHost(finalURL.hostname)) {
+          throw new SoundCloudError("soundcloud_invalid_response", "Unexpected SoundCloud HLS host");
+        }
+        playlistResponse = await scFetchOk(finalURL.toString(), {
+          headers: { "Accept": "application/vnd.apple.mpegurl, */*", "Origin": "https://soundcloud.com", "Referer": "https://soundcloud.com/", "User-Agent": USER_AGENT },
+          redirect: "follow"
+        }, "SoundCloud HLS playlist request");
+      }
+      const playlist = await playlistResponse.text();
+      if (!playlist.trimStart().startsWith("#EXTM3U")) {
+        throw new SoundCloudError("soundcloud_invalid_response", "SoundCloud returned a non-HLS response");
+      }
+      return rewriteHlsPlaylist(playlist, playlistResponse.url || transcodingURL.toString());
+    } catch (error) {
+      lastError = error;
+    }
   }
-  const playlist = await playlistResponse.text();
-  if (!playlist.trimStart().startsWith("#EXTM3U")) throw new SoundCloudError("soundcloud_invalid_response", "SoundCloud returned a non-HLS response");
-  return rewriteHlsPlaylist(playlist, playlistResponse.url || transcodingURL.toString());
+  throw lastError || new SoundCloudError("soundcloud_invalid_response", "No usable SoundCloud HLS variant");
 }
 
 // Resolves a track to a progressive audio URL on SoundCloud's CDN. The result is
