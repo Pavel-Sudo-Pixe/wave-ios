@@ -2844,7 +2844,9 @@
                 }
                 const track = QUEUE[IDX];
                 if (track) {
-                    startHlsFallback(track, token, code);
+                    // Do not turn a failed progressive request into an HLS
+                    // manifest request: report the actual audio-path diagnosis.
+                    showStreamFailure(track, code);
                     return;
                 }
                 showStreamFailure(track, code);
@@ -3119,25 +3121,9 @@
             AUDIO_EL.dataset.streamMode = 'progressive';
             WANT_PLAY = true;
 
-            // iOS WebKit (including Telegram's Mini App WebView) has native HLS
-            // support. Start that source directly from the user's tap instead of
-            // waiting for a progressive request to fail and losing activation.
-            if (isIOSNativeHlsHost() && !HLS_FAILED_IDS.has(String(t.id))) {
-                const source = hlsURLForTrack(t);
-                AUDIO_EL.dataset.loadToken = String(token);
-                AUDIO_EL.dataset.streamMode = 'hls';
-                HLS_TRACK_ID = String(t.id);
-                AUDIO_EL.src = source;
-                AUDIO_EL.load();
-                playAudioElement('native HLS', error => {
-                    if (token !== LOAD_TOKEN || (error && error.name === 'NotAllowedError')) return;
-                    HLS_FAILED_IDS.add(String(t.id));
-                    clearHlsPlayback();
-                    AUDIO_EL.dataset.streamMode = 'progressive';
-                    showStreamFailure(t, AUDIO_EL.error ? AUDIO_EL.error.code : 0);
-                });
-                return;
-            }
+            // iOS native HLS is intentionally not selected here. The progressive
+            // endpoint is the stable primary transport and avoids HLS manifest
+            // failures inside Telegram's WKWebView.
 
             try {
                 const source = streamURLForTrack(t);
