@@ -392,3 +392,22 @@ test("an HLS upstream 503 advertises a progressive fallback and preserves upstre
   assert.equal(body.fallback, "progressive");
   assert.match(body.message, /HTTP 503/);
 });
+
+test("stream diagnostics resolve progressive JSON to the CDN before probing audio", async () => {
+  const worker = await loadWorker();
+  const calls = installSoundCloud();
+  const env = { ASSETS: fakeAssets(), CLIENT_ID_CACHE: fakeKV({ client_id: VALID_ID }) };
+  const response = await worker.fetch(new Request(`${BASE}/api/stream-status/${TRACK_ID}?client_id=${VALID_ID}`), env);
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.stage, "audio_stream");
+  assert.equal(body.status, 206);
+  assert.equal(body.content_type, "audio/mpeg");
+  const resolver = calls.find(call => call.url.startsWith("https://api-v2.soundcloud.com/media/progressive"));
+  assert.ok(resolver);
+  assert.match(resolver.headers.get("Accept"), /application\\/json/);
+  assert.equal(resolver.headers.get("Range"), null);
+  const cdnProbe = calls.find(call => call.url.startsWith("https://cf-media.sndcdn.com/audio.mp3"));
+  assert.ok(cdnProbe);
+  assert.equal(cdnProbe.headers.get("Range"), "bytes=0-0");
+});
