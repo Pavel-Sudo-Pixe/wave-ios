@@ -383,6 +383,8 @@ test("HLS-unavailable tracks advertise progressive fallback instead of a dead-en
 test("encrypted-HLS-only tracks are diagnosed as protected and are not treated as clear HLS", async () => {
   const worker = await loadWorker();
   const transcodings = [
+    { format: { protocol: "cenc-encrypted-hls", mime_type: 'audio/mp4; codecs="mp4a.40.2"' },
+      url: "https://api-v2.soundcloud.com/media/cenc-encrypted-hls" },
     { format: { protocol: "ctr-encrypted-hls", mime_type: 'audio/mp4; codecs="mp4a.40.2"' },
       url: "https://api-v2.soundcloud.com/media/ctr-encrypted-hls" },
     { format: { protocol: "cbc-encrypted-hls", mime_type: 'audio/mp4; codecs="mp4a.40.2"' },
