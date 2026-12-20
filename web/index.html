@@ -3081,14 +3081,18 @@
                 ? '/api/stream-status/' + encodeURIComponent(track.id) + '?client_id=' + encodeURIComponent(CFG.client_id)
                 : '';
             if (!statusURL) {
-                toast('Не удалось получить аудио (код ' + code + ').', true);
+                showOfficialWidget(track, diagnosisToken, 'client-id-unavailable');
                 return;
             }
             fetch(statusURL).then(r => r.json()).then(info => {
                 if (diagnosisToken !== LOAD_TOKEN) return;
                 const formatsList = Array.isArray(info.formats) ? info.formats : [];
                 const hasProgressive = formatsList.some(value => String(value).startsWith('progressive/'));
-                if (info.encrypted_hls_available && !hasProgressive && !info.hls_available) {
+                const hasEncryptedHls = !!info.encrypted_hls_available ||
+                    formatsList.some(value => /encrypted-hls/i.test(String(value)));
+                const hasClearHls = !!info.hls_available ||
+                    formatsList.some(value => String(value).startsWith('hls/'));
+                if (hasEncryptedHls && !hasProgressive && !hasClearHls) {
                     showOfficialWidget(track, diagnosisToken, 'encrypted-hls');
                     return;
                 }
