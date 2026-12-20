@@ -70,6 +70,9 @@ function installSoundCloud(options = {}) {
     }
 
     if (url.hostname === "api-v2.soundcloud.com" && url.pathname === "/media/hls") {
+      if (options.hlsResolveStatus) {
+        return new Response("temporary HLS upstream failure", { status: options.hlsResolveStatus });
+      }
       return Response.json({ url: "https://cf-media.sndcdn.com/playlist.m3u8?sig=1" });
     }
 
@@ -375,4 +378,17 @@ test("HLS-unavailable tracks advertise progressive fallback instead of a dead-en
   const body = await response.json();
   assert.equal(body.fallback, "progressive");
   assert.deepEqual(body.formats, ["progressive/audio/mpeg"]);
+});
+
+test("an HLS upstream 503 advertises a progressive fallback and preserves upstream status", async () => {
+  const worker = await loadWorker();
+  installSoundCloud({ hlsResolveStatus: 503 });
+  const env = { ASSETS: fakeAssets(), CLIENT_ID_CACHE: fakeKV({ client_id: VALID_ID }) };
+  const response = await worker.fetch(new Request(`${BASE}/api/stream-hls/${TRACK_ID}?client_id=${VALID_ID}`), env);
+  assert.equal(response.status, 503);
+  const body = await response.json();
+  assert.equal(body.error, "soundcloud_http_error");
+  assert.equal(body.upstream_status, 503);
+  assert.equal(body.fallback, "progressive");
+  assert.match(body.message, /HTTP 503/);
 });
