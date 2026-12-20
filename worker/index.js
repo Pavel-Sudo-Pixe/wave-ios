@@ -606,9 +606,9 @@ async function handleHlsStream(request, env, trackId) {
       });
     });
   } catch (error) {
-    // When HLS fails upstream, explicitly tell capable clients to make one
-    // progressive attempt. This is safe even if the HLS failure is transient.
-    return errorResponse(error, error instanceof SoundCloudError ? { fallback: "progressive" } : {});
+    // Do not advertise progressive fallback here: HLS-only tracks have no
+    // progressive endpoint, and the client already knows the available formats.
+    return errorResponse(error);
   }
 }
 // Returns the rewritten playlist text. Client-facing 403/415 outcomes are
