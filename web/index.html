@@ -2076,6 +2076,7 @@
         // Track ids whose native HLS source failed on iOS. Those tracks use the
         // progressive stream on the next tap; otherwise iOS would retry HLS forever.
         const HLS_FAILED_IDS = new Set();
+        const HLS_ONLY_IDS = new Set();
         let WANT_PLAY = false;
         // True while the <audio> element plays the silent unlock clip started
         // by a user tap (see primeAudio). Media events are ignored meanwhile.
@@ -2915,6 +2916,7 @@
                 return;
             }
             WANT_PLAY = true;
+            HLS_ONLY_IDS.add(String(track.id));
             const source = hlsURLForTrack(track);
             AUDIO_EL.dataset.loadToken = String(token);
             AUDIO_EL.dataset.streamMode = 'hls';
@@ -2992,6 +2994,13 @@
                     // Some SoundCloud tracks expose only a progressive stream.
                     // A 415 from our HLS route explicitly advertises that fallback;
                     // switch formats automatically instead of leaving playback stopped.
+                    if (HLS_ONLY_IDS.has(String(track.id))) {
+                        HLS_FAILED_IDS.add(String(track.id));
+                        const statusText = status ? ' HTTP ' + status : '';
+                        const detailText = responseText ? ': ' + responseText : '';
+                        toast('SoundCloud не загрузил HLS-манифест' + statusText + detailText, true);
+                        return;
+                    }
                     if ((status === 415 && manifestError && manifestError.fallback === 'progressive') ||
                         (status >= 500 && status <= 599)) {
                         HLS_FAILED_IDS.add(String(track.id));
