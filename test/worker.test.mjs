@@ -117,8 +117,8 @@ function fakeAssets() {
 
 test("the app shell inline JavaScript parses, including the official-player fallback", async () => {
   const html = await readFile(new URL("../web/index.html", import.meta.url), "utf8");
-  const inlineScripts = [...html.matchAll(/<script\\b([^>]*)>([\\s\\S]*?)<\\/script>/gi)]
-    .filter(match => !/\\bsrc\\s*=/.test(match[1]))
+  const inlineScripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)]
+    .filter(match => !/\bsrc\s*=/.test(match[1]))
     .map(match => match[2])
     .filter(source => source.trim());
   assert.equal(inlineScripts.length, 1);
