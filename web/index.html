@@ -2883,9 +2883,16 @@
                 return;
             }
             fetch(statusURL).then(r => r.json()).then(info => {
-                const formats = Array.isArray(info.formats) && info.formats.length
-                    ? ' Форматы: ' + info.formats.join(', ') + '.'
-                    : '';
+                const formatsList = Array.isArray(info.formats) ? info.formats : [];
+                const hasProgressive = formatsList.some(value => String(value).startsWith('progressive/'));
+                // Some SoundCloud tracks are HLS-only. In that case switch to
+                // HLS after diagnosis instead of reporting a false "no stream".
+                if (info.hls_available && !hasProgressive && !HLS_FAILED_IDS.has(String(track.id))) {
+                    toast('У трека нет progressive-версии. Переключаюсь на HLS…');
+                    startHlsFallback(track, LOAD_TOKEN, code);
+                    return;
+                }
+                const formats = formatsList.length ? ' Форматы: ' + formatsList.join(', ') + '.' : '';
                 const stage = info.stage ? ' [этап: ' + info.stage + ']' : '';
                 const upstream = info.upstream_status
                     ? ' (ответ SoundCloud HTTP ' + info.upstream_status + ')'
