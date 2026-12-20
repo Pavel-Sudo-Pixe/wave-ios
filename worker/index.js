@@ -435,7 +435,7 @@ async function diagnoseStream(trackId, clientId) {
     let message = null;
     if (!upstream.ok) {
       message = "SoundCloud audio stream returned HTTP " + upstream.status;
-    } else if (/text\\/html|application\\/json/i.test(contentType)) {
+    } else if (/text\/html|application\/json/i.test(contentType)) {
       message = "SoundCloud returned an error document instead of audio";
     }
     const result = {
