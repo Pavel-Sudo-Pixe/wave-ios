@@ -2831,13 +2831,19 @@
                 setVizCapture(false);
                 syncMedia();
                 if (AUDIO_EL.dataset.streamMode === 'hls') {
-                    // On iOS Telegram starts with native HLS. If that path fails,
-                    // make one automatic progressive attempt instead of stopping
-                    // after the first error. Mark HLS failed to prevent a retry loop.
                     const failedTrackId = HLS_TRACK_ID || (QUEUE[IDX] && String(QUEUE[IDX].id));
+                    const isHlsOnly = failedTrackId && HLS_ONLY_IDS.has(String(failedTrackId));
                     if (failedTrackId) HLS_FAILED_IDS.add(String(failedTrackId));
                     clearHlsPlayback();
+                    WANT_PLAY = false;
                     AUDIO_EL.dataset.streamMode = 'progressive';
+                    if (isHlsOnly) {
+                        // Never fall back to progressive for a track whose metadata
+                        // explicitly advertises HLS only. That caused an endless
+                        // loop back to the misleading "no progressive stream" error.
+                        toast('SoundCloud не смог воспроизвести HLS-поток. Проверьте ошибку HLS-манифеста в журнале приложения.', true);
+                        return;
+                    }
                     WANT_PLAY = true;
                     toast('HLS недоступен. Пробую обычный аудиопоток…');
                     playCurrent();
