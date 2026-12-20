@@ -3003,7 +3003,7 @@
             player.classList.add('sc-widget-active');
             wrap.hidden = false;
             SC_WIDGET_TRACK_ID = String(track.id);
-            SC_WIDGET_ACTIVE = false;
+            SC_WIDGET_ACTIVE = true;
             SC_WIDGET = null;
             SC_WIDGET_POSITION = 0;
             PLAYING = false;
@@ -3070,6 +3070,7 @@
         }
 
         function showStreamFailure(track, code) {
+            const diagnosisToken = LOAD_TOKEN;
             const statusURL = track && CFG.client_id
                 ? '/api/stream-status/' + encodeURIComponent(track.id) + '?client_id=' + encodeURIComponent(CFG.client_id)
                 : '';
@@ -3078,21 +3079,22 @@
                 return;
             }
             fetch(statusURL).then(r => r.json()).then(info => {
+                if (diagnosisToken !== LOAD_TOKEN) return;
                 const formatsList = Array.isArray(info.formats) ? info.formats : [];
                 const hasProgressive = formatsList.some(value => String(value).startsWith('progressive/'));
                 if (info.encrypted_hls_available && !hasProgressive && !info.hls_available) {
-                    showOfficialWidget(track, LOAD_TOKEN, 'encrypted-hls');
+                    showOfficialWidget(track, diagnosisToken, 'encrypted-hls');
                     return;
                 }
                 if (Number(info.upstream_status) === 503 || Number(info.status) === 503) {
-                    showOfficialWidget(track, LOAD_TOKEN, 'upstream-503');
+                    showOfficialWidget(track, diagnosisToken, 'upstream-503');
                     return;
                 }
                 // Some SoundCloud tracks are HLS-only. In that case switch to
                 // HLS after diagnosis instead of reporting a false "no stream".
                 if (info.hls_available && !hasProgressive && !HLS_FAILED_IDS.has(String(track.id))) {
                     toast('У трека нет progressive-версии. Переключаюсь на HLS…');
-                    startHlsFallback(track, LOAD_TOKEN, code);
+                    startHlsFallback(track, diagnosisToken, code);
                     return;
                 }
                 const formats = formatsList.length ? ' Форматы: ' + formatsList.join(', ') + '.' : '';
@@ -3104,7 +3106,7 @@
                     stage + upstream + formats, true);
             }).catch(error => {
                 console.warn('[SCWave] stream diagnosis failed; falling back to official SoundCloud player:', error);
-                showOfficialWidget(track, LOAD_TOKEN, 'diagnostic-failed');
+                if (diagnosisToken === LOAD_TOKEN) showOfficialWidget(track, diagnosisToken, 'diagnostic-failed');
             });
         }
 
@@ -4538,6 +4540,10 @@
             bindAudioEvents();
             $('#bPlay').onclick = () => {
                 if (SC_WIDGET_ACTIVE && SC_WIDGET) {
+                    if (!SC_WIDGET) {
+                        toast('Используй кнопку Play внутри официального плеера SoundCloud.', true);
+                        return;
+                    }
                     try {
                         if (PLAYING) SC_WIDGET.pause();
                         else SC_WIDGET.play();
