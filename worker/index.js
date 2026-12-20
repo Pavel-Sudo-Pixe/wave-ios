@@ -393,30 +393,83 @@ async function handleStreamStatus(request, env, trackId) {
 }
 
 async function diagnoseStream(trackId, clientId) {
-  const metaURL = new URL("/tracks/" + trackId, SOUNDCLOUD_API);
-  metaURL.searchParams.set("client_id", clientId);
-  const meta = await scFetchOk(metaURL.toString(), {
-    headers: { "Accept": "application/json", "Origin": "https://soundcloud.com",
-      "Referer": "https://soundcloud.com/", "User-Agent": USER_AGENT }
-  }, "SoundCloud track metadata request");
-  const track = await readJson(meta, "SoundCloud track metadata");
-  const all = track.media && Array.isArray(track.media.transcodings) ? track.media.transcodings : [];
-  const progressive = all.find(x => x && x.format && x.format.protocol === "progressive" && x.url);
-  if (!progressive) return jsonResponse({ stage: "transcoding", streamable: track.streamable,
-    access: track.access, formats: all.map(x => x && x.format ? x.format.protocol + "/" + x.format.mime_type : "unknown"),
-    error: "SoundCloud не предоставил progressive-аудиопоток" });
-  const target = new URL(progressive.url);
-  target.searchParams.set("client_id", clientId);
-  if (track.track_authorization) target.searchParams.set("track_authorization", track.track_authorization);
-  const probe = await scFetchOk(target.toString(), { headers: {
-    "Accept": "audio/*,*/*;q=0.9", "Range": "bytes=0-0", "Origin": "https://soundcloud.com",
-    "Referer": "https://soundcloud.com/", "User-Agent": USER_AGENT
-  }, redirect: "follow" }, "SoundCloud audio stream probe");
-  const result = { stage: "audio_stream", status: probe.status,
-    content_type: probe.headers.get("Content-Type") || "unknown",
-    streamable: track.streamable, access: track.access, error: null };
-  await discardBody(probe);
-  return jsonResponse(result);
+  let stage = "metadata";
+  let track = null;
+  let transcodings = [];
+  try {
+    const metaURL = new URL("/tracks/" + trackId, SOUNDCLOUD_API);
+    metaURL.searchParams.set("client_id", clientId);
+    const meta = await scFetchOk(metaURL.toString(), {
+      headers: { "Accept": "application/json", "Origin": "https://soundcloud.com",
+        "Referer": "https://soundcloud.com/", "User-Agent": USER_AGENT }
+    }, "SoundCloud track metadata request");
+    track = await readJson(meta, "SoundCloud track metadata");
+    transcodings = track.media && Array.isArray(track.media.transcodings)
+      ? track.media.transcodings : [];
+    const progressive = transcodings.find(item =>
+      item && item.format && item.format.protocol === "progressive" && item.url
+    );
+    const formats = transcodings.map(item =>
+      item && item.format ? item.format.protocol + "/" + item.format.mime_type : "unknown"
+    );
+    if (!progressive) {
+      return jsonResponse({
+        stage: "transcoding",
+        streamable: track.streamable,
+        access: track.access,
+        formats,
+        hls_available: transcodings.some(item =>
+          item && item.format && item.format.protocol === "hls" && item.url
+        ),
+        error: "SoundCloud не предоставил progressive-аудиопоток"
+      });
+    }
+
+    // Match production playback: resolve the transcoding JSON to its signed CDN
+    // URL first, then probe that CDN URL with a one-byte Range request.
+    stage = "progressive_resolution_and_audio";
+    const { upstream } = await openProgressiveAudio(
+      trackId, clientId, "GET", "bytes=0-0", null
+    );
+    const contentType = upstream.headers.get("Content-Type") || "unknown";
+    let message = null;
+    if (!upstream.ok) {
+      message = "SoundCloud audio stream returned HTTP " + upstream.status;
+    } else if (/text\\/html|application\\/json/i.test(contentType)) {
+      message = "SoundCloud returned an error document instead of audio";
+    }
+    const result = {
+      stage: "audio_stream",
+      status: upstream.status,
+      content_type: contentType,
+      streamable: track.streamable,
+      access: track.access,
+      formats,
+      hls_available: transcodings.some(item =>
+        item && item.format && item.format.protocol === "hls" && item.url
+      ),
+      error: message,
+      ...(upstream.ok ? {} : { upstream_status: upstream.status })
+    };
+    await discardBody(upstream);
+    return jsonResponse(result);
+  } catch (error) {
+    const formats = transcodings.map(item =>
+      item && item.format ? item.format.protocol + "/" + item.format.mime_type : "unknown"
+    );
+    const upstreamStatus = error instanceof SoundCloudError ? error.upstreamStatus : null;
+    return jsonResponse({
+      stage,
+      streamable: track ? track.streamable : null,
+      access: track ? track.access : null,
+      formats,
+      error: error instanceof ProxyError ? "track_not_streamable" :
+        error instanceof SoundCloudError ? error.code : "soundcloud_unavailable",
+      message: error && error.message ? error.message : "SoundCloud stream check failed",
+      ...(upstreamStatus ? { upstream_status: upstreamStatus } : {}),
+      ...(error instanceof ProxyError ? { status: error.status } : {})
+    });
+  }
 }
 
 
