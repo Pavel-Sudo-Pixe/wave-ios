@@ -415,16 +415,22 @@ test("encrypted-HLS-only tracks are diagnosed as protected and are not treated a
   assert.match(hlsError.error, /encrypted-HLS/);
 });
 
-test("an HLS upstream 503 advertises a progressive fallback and preserves upstream status", async () => {
+test("an HLS upstream 503 preserves the error without advertising a nonexistent progressive fallback", async () => {
   const worker = await loadWorker();
-  installSoundCloud({ hlsResolveStatus: 503 });
+  installSoundCloud({
+    hlsResolveStatus: 503,
+    transcodings: [
+      { format: { protocol: "hls", mime_type: "audio/mpeg" },
+        url: "https://api-v2.soundcloud.com/media/hls" }
+    ]
+  });
   const env = { ASSETS: fakeAssets(), CLIENT_ID_CACHE: fakeKV({ client_id: VALID_ID }) };
   const response = await worker.fetch(new Request(`${BASE}/api/stream-hls/${TRACK_ID}?client_id=${VALID_ID}`), env);
   assert.equal(response.status, 503);
   const body = await response.json();
   assert.equal(body.error, "soundcloud_http_error");
   assert.equal(body.upstream_status, 503);
-  assert.equal(body.fallback, "progressive");
+  assert.equal(body.fallback, undefined);
   assert.match(body.message, /HTTP 503/);
 });
 
