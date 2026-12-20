@@ -405,7 +405,7 @@ test("stream diagnostics resolve progressive JSON to the CDN before probing audi
   assert.equal(body.content_type, "audio/mpeg");
   const resolver = calls.find(call => call.url.startsWith("https://api-v2.soundcloud.com/media/progressive"));
   assert.ok(resolver);
-  assert.match(resolver.headers.get("Accept"), /application\\/json/);
+  assert.match(resolver.headers.get("Accept"), /application\/json/);
   assert.equal(resolver.headers.get("Range"), null);
   const cdnProbe = calls.find(call => call.url.startsWith("https://cf-media.sndcdn.com/audio.mp3"));
   assert.ok(cdnProbe);
