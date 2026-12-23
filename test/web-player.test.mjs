@@ -60,8 +60,8 @@ test("last queue and hidden player are warmed before the first Play tap", () => 
 });
 
 test("likes are prefetched and the startup request is bounded", () => {
-  assert.match(html, /function getLikedTracksFast\\(\\)/);
-  assert.match(html, /function prepareWaveCache\\(\\)/);
-  assert.match(html, /prepareWaveCache\\(\\)\\.catch/);
+  assert.ok(html.includes("function getLikedTracksFast()"));
+  assert.ok(html.includes("function prepareWaveCache()"));
+  assert.ok(html.includes("prepareWaveCache().catch"));
   assert.match(html, /track_likes.*limit: 30/);
 });
