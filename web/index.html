@@ -2119,8 +2119,8 @@
 
             return hlsLibraryPromise;
         }
-        // Track ids whose native HLS source failed on iOS. Those tracks use the
-        // progressive stream on the next tap; otherwise iOS would retry HLS forever.
+        // Track ids whose clear HLS source failed. Tracks with progressive audio
+        // retry that path; HLS-only tracks fall back to the official hidden player.
         const HLS_FAILED_IDS = new Set();
         const HLS_ONLY_IDS = new Set();
         let WANT_PLAY = false;
@@ -3066,7 +3066,9 @@
                     return entry;
                 })
                 .catch(error => {
-                    entry.kind = 'widget';
+                    // A failed probe is not proof of DRM. Keep the direct path first;
+                    // a real audio error will trigger the protected-player fallback.
+                    entry.kind = 'unknown';
                     entry.info = { error: error && error.message ? error.message : 'preflight_failed', http_status: 0 };
                     entry.checkedAt = Date.now();
                     console.warn('[SCWave] track preflight failed:', id, error);
