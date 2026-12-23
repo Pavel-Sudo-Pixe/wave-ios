@@ -101,5 +101,6 @@ test("same prewarmed track is played without reloading the iframe", () => {
   const body = html.slice(start, end);
   assert.match(body, /const sameLoadedTrack = SC_WIDGET_READY/);
   assert.match(body, /if \(sameLoadedTrack\)[\s\S]*?SC_WIDGET\.play\(\)/);
-  assert.match(body, /bindSoundCloudWidget\(widget, iframe\)[\s\S]*?iframe\.src =/);
+  assert.ok(body.indexOf("iframe.src =") < body.indexOf("const widget = SC.Widget(iframe)"));
+  assert.match(body, /bindSoundCloudWidget\\(widget, iframe\\)/);
 });
