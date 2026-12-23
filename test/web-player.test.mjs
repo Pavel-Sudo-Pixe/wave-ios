@@ -58,3 +58,10 @@ test("last queue and hidden player are warmed before the first Play tap", () => 
   assert.match(html, /auto_play: prewarming \? 'false' : 'true'/);
   assert.match(html, /SC_WIDGET_LOADED_TRACK_ID === trackId/);
 });
+
+test("likes are prefetched and the startup request is bounded", () => {
+  assert.match(html, /function getLikedTracksFast\\(\\)/);
+  assert.match(html, /function prepareWaveCache\\(\\)/);
+  assert.match(html, /prepareWaveCache\\(\\)\\.catch/);
+  assert.match(html, /track_likes.*limit: 30/);
+});
