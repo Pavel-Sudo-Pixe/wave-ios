@@ -3104,8 +3104,10 @@
 
         async function preflightQueuePlayback(tracks) {
             const prefixLength = Math.max(0, IDX + 1);
+            // Keep the upstream probe burst small; each status probe also resolves
+            // and range-checks a signed audio URL at SoundCloud's CDN.
             const candidates = (Array.isArray(tracks) ? tracks : [])
-                .slice(prefixLength, prefixLength + 6);
+                .slice(prefixLength, prefixLength + 3);
             const results = await Promise.all(candidates.map(track => preflightTrackPlayback(track)));
             if (!QUEUE.length || (IDX < 0 && WANT_PLAY)) return results;
 
@@ -3900,6 +3902,8 @@
                 updateNow();
                 updateQueue();
                 schedulePlay();
+                preflightQueuePlayback(QUEUE).catch(error =>
+                    console.warn('[SCWave] rolling playback preflight failed:', error));
             } else {
                 buildWave();
                 return;
