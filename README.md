@@ -12,7 +12,7 @@ The Worker is configured by `wrangler.jsonc`:
 - Static web app directory: `web/`
 - SoundCloud API proxy: `/api/*`
 - SoundCloud public client ID endpoint: `/api/client-id`
-- Audio proxy (Range-aware, redirects followed inside the Worker): `/api/stream/:trackId`
+- Legacy audio proxy endpoints: `/api/stream/:trackId` and `/api/stream-hls/:trackId` (not used by the current player)
 
 ### Client ID cache
 
@@ -48,6 +48,17 @@ Use these values:
 Save and trigger a new deployment. The deployment command runs Wrangler, which reads `wrangler.jsonc` and uploads both the Worker and static assets from `web/`.
 
 The production address remains `https://wave-ios.gorkusinpavel.workers.dev`.
+
+## Playback architecture
+
+The web player uses the SoundCloud Widget API as its primary playback engine, matching the Android APK architecture:
+- One persistent SoundCloud iframe is kept off-screen at 300×120 pixels.
+- The first track is prepared while the app starts, before the user presses Play.
+- Play, pause, next, previous, seek, and volume are controlled by the SCWave interface.
+- SoundCloud chooses and decodes the available progressive/HLS/DRM stream; the browser player does not proxy or decode the track audio itself.
+- The Worker remains necessary for SoundCloud API metadata and public client ID requests.
+
+The host WebView still controls autoplay policy. Android APK can set `mediaPlaybackRequiresUserGesture=false`; a Telegram Mini App cannot change the iOS or Android Telegram WebView settings. A user tap is therefore required, and autoplay/background behavior must be verified on each host.
 
 ## iPhone installation
 
