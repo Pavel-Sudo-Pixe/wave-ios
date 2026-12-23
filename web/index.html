@@ -3259,8 +3259,9 @@
             SC_WIDGET_INITIAL_TRACK_ID = String(track.id);
             SC_WIDGET_READY = false;
 
-            // The API is preloaded on app init. Bind listeners before setting src
-            // so the first READY/PLAY messages cannot be missed on fast networks.
+            // Start the actual SoundCloud document immediately. Loading the
+            // Widget API in parallel must not hold up the iframe/audio request.
+            iframe.src = 'https://w.soundcloud.com/player/?' + params.toString();
             ensureSoundCloudWidgetApi().then(SC => {
                 if (SC_WIDGET_FRAME !== iframe) return;
                 if (!SC_WIDGET) {
@@ -3268,7 +3269,6 @@
                     SC_WIDGET = widget;
                     bindSoundCloudWidget(widget, iframe);
                 }
-                iframe.src = 'https://w.soundcloud.com/player/?' + params.toString();
             }).catch(error => {
                 if (SC_WIDGET_FRAME !== iframe) return;
                 WANT_PLAY = false;
@@ -3532,11 +3532,31 @@
         }
 
         function primeAudio() {
-            clearOfficialWidget();
-            // Call synchronously from a tap. iOS WebKit (and Telegram's WebView)
-            // only allow later play() calls on an element that was started from a
-            // user gesture, and wave building awaits network before it can play.
             if (!AUDIO_EL) bindAudioEvents();
+
+            // The user gesture belongs to the hidden SoundCloud player. Do not
+            // pause/reset a prewarmed widget and then lose the gesture while
+            // buildWave awaits profile/network requests.
+            if (SC_WIDGET_FRAME && SC_WIDGET_TRACK) {
+                SC_WIDGET_ACTIVE = true;
+                SC_WIDGET_TOKEN = LOAD_TOKEN;
+                SC_WIDGET_LOADING = !SC_WIDGET_READY;
+                WANT_PLAY = true;
+                PLAYING = false;
+                STARTED = false;
+                $('#player').classList.add('sc-widget-active');
+                document.body.classList.remove('playing');
+                $('#bPlay').innerHTML = ic('play');
+                if (SC_WIDGET && SC_WIDGET_READY) {
+                    try { SC_WIDGET.play(); }
+                    catch (error) { console.warn('[SCWave] gesture play failed:', error); }
+                }
+                syncMedia();
+                return;
+            }
+
+            // Fallback unlock for browsers where the widget has not been
+            // created yet. This path is not used when a warmed widget exists.
             if (PLAYING) return;
             clearHlsPlayback();
             PRIMING = true;
@@ -3636,14 +3656,24 @@
             let playbackStarted = false;
 
             try {
-                // A cached queue is already playable: start before network requests.
-                if (IDX < 0 && QUEUE.length) {
-                    IDX = 0;
-                    LYRICS_FETCHED_ID = null;
-                    updateQueue();
-                    playCurrent();
-                    playbackStarted = true;
-                    $('#heroNote').textContent = 'Воспроизведение';
+                // Use the prewarmed item immediately, even when the likes request
+                // has not finished populating QUEUE yet.
+                if (IDX < 0) {
+                    const instantTrack = QUEUE[0] ||
+                        SC_WIDGET_TRACK ||
+                        store.get('waveWarmTrack', null);
+                    if (instantTrack && instantTrack.id) {
+                        if (!QUEUE.length) QUEUE = [instantTrack];
+                        IDX = Math.max(0, QUEUE.findIndex(track =>
+                            String(track.id) === String(instantTrack.id)));
+                        LYRICS_FETCHED_ID = null;
+                        updateQueue();
+                        store.set('waveQueue', QUEUE);
+                        store.set('waveWarmTrack', QUEUE[IDX]);
+                        playCurrent();
+                        playbackStarted = true;
+                        $('#heroNote').textContent = 'Воспроизведение';
+                    }
                 }
 
                 if (!CFG.token && !CFG.user) {
