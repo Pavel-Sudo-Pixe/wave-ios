@@ -65,3 +65,22 @@ test("likes are prefetched and the startup request is bounded", () => {
   assert.ok(html.includes("prepareWaveCache().catch"));
   assert.match(html, /track_likes.*limit: 30/);
 });
+
+test("prewarmed player iframe starts before Widget API initialization finishes", () => {
+  const sectionStart = html.indexOf("function showOfficialWidget(");
+  const sectionEnd = html.indexOf("function showStreamFailure(", sectionStart);
+  const section = html.slice(sectionStart, sectionEnd);
+  assert.ok(section.indexOf("iframe.src = 'https://w.soundcloud.com/player/?'") < section.indexOf("ensureSoundCloudWidgetApi().then"));
+});
+
+test("the first Play gesture starts the prewarmed player before awaiting profile requests", () => {
+  const primeStart = html.indexOf("function primeAudio()");
+  const primeEnd = html.indexOf("function playCurrent()", primeStart);
+  const prime = html.slice(primeStart, primeEnd);
+  assert.match(prime, /SC_WIDGET\.play\(\)/);
+  assert.doesNotMatch(prime, /clearOfficialWidget\(\)/);
+  const buildStart = html.indexOf("async function buildWave()");
+  const buildEnd = html.indexOf("async function checkLoginAfterReload()", buildStart);
+  const build = html.slice(buildStart, buildEnd);
+  assert.ok(build.indexOf("SC_WIDGET_TRACK") < build.indexOf("getLikedTracksFast()"));
+});
