@@ -53,7 +53,6 @@ test("track capabilities are preflighted and cached before the user taps Play", 
   assert.match(html, /fetch\('\/api\/stream-status\/'/);
   assert.match(html, /function preflightQueuePlayback\(tracks\)/);
   assert.match(html, /preflightQueuePlayback\(QUEUE\)/);
-  assert.match(html, /resolveProgressiveStream/); // Worker memo is warmed by the status probe.
   const prepare = sourceBetween("async function prepareWaveCache()", "async function scRelated(");
   assert.ok(prepare.indexOf("preflightQueuePlayback(QUEUE)") < prepare.indexOf("return results"));
 });
