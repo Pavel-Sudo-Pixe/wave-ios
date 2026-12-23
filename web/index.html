@@ -3005,6 +3005,7 @@
             WANT_PLAY = true;
             PLAYING = false;
             STARTED = false;
+            try { SC_WIDGET.setVolume(Math.max(0, Math.min(100, Number(PREFS.volume) || 0))); } catch (e) {}
             $('#tCur').textContent = '0:00';
             $('#bPlay').innerHTML = ic('play');
             document.body.classList.remove('playing');
