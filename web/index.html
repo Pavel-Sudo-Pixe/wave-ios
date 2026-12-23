@@ -2387,6 +2387,8 @@
         }
 
         async function prepareWaveCache() {
+            // Start probing a cached queue immediately, before waiting for profile likes.
+            const cachedPreflight = QUEUE.length ? preflightQueuePlayback(QUEUE) : null;
             const likedTracks = await getLikedTracksFast();
             if (!QUEUE.length) {
                 const quickQueue = makeQuickWaveQueue(likedTracks);
@@ -2399,12 +2401,12 @@
             }
 
             if (QUEUE.length) {
-                const results = await preflightQueuePlayback(QUEUE);
+                const results = cachedPreflight
+                    ? await cachedPreflight
+                    : await preflightQueuePlayback(QUEUE);
                 const first = QUEUE[0];
                 const firstInfo = first && STREAM_PREFLIGHTS.get(String(first.id));
-                // Warm the official iframe only when every higher-priority
-                // direct transport has been ruled out and this is DRM-only.
-                if (firstInfo && firstInfo.kind === 'widget') {
+                if (IDX < 0 && firstInfo && firstInfo.kind === 'widget') {
                     prewarmSoundCloudPlayer(first);
                 }
                 return results;
@@ -3008,7 +3010,8 @@
             if (hasProgressive && !info.error &&
                 (!Number(info.status) || Number(info.status) < 400) &&
                 (!Number(info.upstream_status) || Number(info.upstream_status) < 400)) return 'progressive';
-            if (Number(info && (info.upstream_status || info.status)) >= 500) return 'widget';
+            const httpStatus = Number(info && (info.http_status || info.upstream_status || info.status));
+            if (httpStatus >= 500 || (info && info.error && !hasClearHls)) return 'widget';
             return 'unknown';
         }
 
@@ -3029,6 +3032,7 @@
                     try { info = await response.json(); } catch (error) {
                         throw new Error('Invalid stream status response');
                     }
+                    info.http_status = response.status;
                     entry.info = info;
                     entry.kind = classifyStreamPlayback(info);
                     entry.checkedAt = Date.now();
@@ -3063,8 +3067,8 @@
                     return entry;
                 })
                 .catch(error => {
-                    entry.kind = 'unknown';
-                    entry.info = { error: error && error.message ? error.message : 'preflight_failed' };
+                    entry.kind = 'widget';
+                    entry.info = { error: error && error.message ? error.message : 'preflight_failed', http_status: 0 };
                     entry.checkedAt = Date.now();
                     console.warn('[SCWave] track preflight failed:', id, error);
                     return entry;
@@ -3465,7 +3469,11 @@
                 showOfficialWidget(track, diagnosisToken, 'client-id-unavailable');
                 return;
             }
-            fetch(statusURL, { cache: 'no-store' }).then(r => r.json()).then(info => {
+            fetch(statusURL, { cache: 'no-store' }).then(async response => {
+                const info = await response.json();
+                info.http_status = response.status;
+                return info;
+            }).then(info => {
                 if (diagnosisToken !== LOAD_TOKEN) return;
                 const kind = classifyStreamPlayback(info);
                 STREAM_PREFLIGHTS.set(String(track.id), {
@@ -3488,7 +3496,11 @@
                     startHlsFallback(track, diagnosisToken, code, !hasProgressive);
                     return;
                 }
-                if (Number(info.upstream_status) === 503 || Number(info.status) === 503) {
+                if (hasClearHls && !hasProgressive && HLS_FAILED_IDS.has(String(track.id))) {
+                    showOfficialWidget(track, diagnosisToken, 'hls-retry-failed');
+                    return;
+                }
+                if (kind === 'widget' || Number(info.http_status || info.upstream_status || info.status) >= 500) {
                     showOfficialWidget(track, diagnosisToken, 'upstream-503');
                     return;
                 }
@@ -3788,14 +3800,21 @@
                 showOfficialWidget(track, token, 'drm-protected');
                 return;
             }
-            if (preflight && !preflight.promise && preflight.kind === 'hls' &&
-                !HLS_FAILED_IDS.has(trackId)) {
+            if (preflight && !preflight.promise && preflight.kind === 'hls') {
+                const hasProgressive = !!(preflight.info && Array.isArray(preflight.info.formats) &&
+                    preflight.info.formats.some(value => String(value).startsWith('progressive/')));
                 WANT_PLAY = true;
-                startHlsFallback(track, token, 415, !(
-                    preflight.info && Array.isArray(preflight.info.formats) &&
-                    preflight.info.formats.some(value => String(value).startsWith('progressive/'))
-                ));
-                return;
+                if (HLS_FAILED_IDS.has(trackId)) {
+                    if (!hasProgressive) showOfficialWidget(track, token, 'hls-retry-failed');
+                    else {
+                        AUDIO_EL.dataset.streamMode = 'progressive';
+                        WANT_PLAY = true;
+                    }
+                    if (!hasProgressive) return;
+                } else {
+                    startHlsFallback(track, token, 415, !hasProgressive);
+                    return;
+                }
             }
 
             try {
