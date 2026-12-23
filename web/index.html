@@ -11,6 +11,10 @@
     <link rel="manifest" href="./manifest.webmanifest">
     <link rel="icon" href="./icon.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" href="./icon.svg">
+    <link rel="dns-prefetch" href="//w.soundcloud.com">
+    <link rel="preconnect" href="https://w.soundcloud.com" crossorigin>
+    <link rel="dns-prefetch" href="//api-v2.soundcloud.com">
+    <link rel="preconnect" href="https://api-v2.soundcloud.com" crossorigin>
     <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
     <script src="./web-bridge.js"></script>
     
@@ -2051,7 +2055,12 @@
         });
         let CUSTOM_BG = store.get('customBg', '');
         let LIKED = new Set(store.get('liked', []));
-        let QUEUE = [];
+        let QUEUE = (() => {
+            const saved = store.get('waveQueue', []);
+            return Array.isArray(saved)
+                ? saved.filter(track => track && track.id).slice(0, 30)
+                : [];
+        })();
         let IDX = -1;
         let PLAYING = false;
         let AUDIO_EL = null;
@@ -2066,6 +2075,7 @@
         let SC_WIDGET_TRACK = null;
         let SC_WIDGET_LOADING = false;
         let SC_WIDGET_INITIAL_TRACK_ID = null;
+        let SC_WIDGET_LOADED_TRACK_ID = null;
         let HLS_INSTANCE = null;
         let HLS_TRACK_ID = null;
         let hlsLibraryPromise = null;
@@ -2994,14 +3004,14 @@
 
         function loadTrackInSoundCloudWidget(track, token) {
             if (!track || !SC_WIDGET || !SC_WIDGET_READY || token !== LOAD_TOKEN) return false;
-            const trackUrl = track.url ||
+            const trackId = String(track.id);
+            const trackUrl = track.url || track.permalink_url ||
                 ('https://api.soundcloud.com/tracks/' + encodeURIComponent(track.id));
 
             SC_WIDGET_TOKEN = token;
             SC_WIDGET_TRACK = track;
-            SC_WIDGET_TRACK_ID = String(track.id);
+            SC_WIDGET_TRACK_ID = trackId;
             SC_WIDGET_POSITION = 0;
-            SC_WIDGET_LOADING = true;
             WANT_PLAY = true;
             PLAYING = false;
             STARTED = false;
@@ -3012,9 +3022,17 @@
             syncMedia();
 
             try {
-                // load() reuses the already-running iframe. auto_play is handled
-                // inside SoundCloud's player instead of waiting for a new iframe.
+                if (SC_WIDGET_LOADED_TRACK_ID === trackId) {
+                    SC_WIDGET_LOADING = false;
+                    SC_WIDGET.play();
+                    return true;
+                }
+                SC_WIDGET_LOADING = true;
+                // Keep one initialized iframe. Explicit play() follows load()
+                // so WebViews start the new item instead of remaining paused.
                 SC_WIDGET.load(trackUrl, widgetOptionsForTrack());
+                SC_WIDGET_LOADED_TRACK_ID = trackId;
+                SC_WIDGET.play();
                 return true;
             } catch (error) {
                 SC_WIDGET_LOADING = false;
@@ -3072,6 +3090,7 @@
             if (events.READY) widget.bind(events.READY, () => {
                 if (SC_WIDGET !== widget || SC_WIDGET_FRAME !== iframe) return;
                 SC_WIDGET_READY = true;
+                SC_WIDGET_LOADED_TRACK_ID = String(SC_WIDGET_INITIAL_TRACK_ID || '');
                 try {
                     widget.setVolume(Math.max(0, Math.min(100, Number(PREFS.volume) || 0)));
                 } catch (e) {}
@@ -3121,24 +3140,25 @@
                 return;
             }
 
-            SC_WIDGET_ACTIVE = true;
+            const prewarming = reason === 'prewarm';
+            SC_WIDGET_ACTIVE = !prewarming;
             SC_WIDGET_TOKEN = token;
             SC_WIDGET_TRACK = track;
             SC_WIDGET_TRACK_ID = String(track.id);
             SC_WIDGET_POSITION = 0;
-            SC_WIDGET_LOADING = true;
-            WANT_PLAY = true;
+            SC_WIDGET_LOADING = !prewarming;
+            WANT_PLAY = !prewarming;
             PLAYING = false;
             STARTED = false;
             $('#bPlay').innerHTML = ic('play');
             document.body.classList.remove('playing');
             setVizCapture(false);
-            $('#player').classList.add('sc-widget-active');
+            if (!prewarming) $('#player').classList.add('sc-widget-active');
             syncMedia();
 
             // Reuse the same SoundCloud iframe/API instance after the first track.
             if (SC_WIDGET_FRAME && SC_WIDGET) {
-                if (SC_WIDGET_READY) loadTrackInSoundCloudWidget(track, token);
+                if (!prewarming && SC_WIDGET_READY) loadTrackInSoundCloudWidget(track, token);
                 return;
             }
             if (SC_WIDGET_FRAME) {
@@ -3161,7 +3181,7 @@
 
             const params = new URLSearchParams({
                 url: trackUrl,
-                auto_play: 'true',
+                auto_play: prewarming ? 'false' : 'true',
                 hide_related: 'true',
                 show_comments: 'false',
                 show_user: 'false',
@@ -3553,55 +3573,135 @@
             if (BUSY) return;
             BUSY = true;
             $('#orb').classList.add('busy');
-            $('#heroNote').textContent = 'Собираю волну…';
+            $('#heroNote').textContent = 'Запускаю музыку…';
+            let playbackStarted = false;
 
             try {
-                if (!CFG.token && !CFG.user) throw new Error('Сначала войди в аккаунт или подключи профиль');
+                // A cached queue is already playable: start before network requests.
+                if (IDX < 0 && QUEUE.length) {
+                    IDX = 0;
+                    LYRICS_FETCHED_ID = null;
+                    updateQueue();
+                    playCurrent();
+                    playbackStarted = true;
+                    $('#heroNote').textContent = 'Воспроизведение';
+                }
+
+                if (!CFG.token && !CFG.user) {
+                    if (playbackStarted) return;
+                    throw new Error('Сначала подключи профиль SoundCloud');
+                }
+
                 await ensureClientId();
                 const me = await scMe();
-                const uid = me.id;
-                const scLikesRaw = await scLikes(uid);
-                const likedTracks = scLikesRaw.filter(x => x.track).map(x => x.track);
-                if (!likedTracks.length) throw new Error('Лайков пока нет: полайкай несколько треков');
+                const scLikesRaw = await scLikes(me.id);
+                const likedTracks = scLikesRaw.filter(x => x && x.track).map(x => x.track);
+                if (!likedTracks.length) {
+                    if (playbackStarted) return;
+                    throw new Error('Лайков пока нет: полайкай несколько треков');
+                }
 
                 const likedIds = new Set(likedTracks.map(t => t.id));
                 [...LIKED].forEach(id => likedIds.add(id));
                 const seenKeys = new Set(likedTracks.map(t => normKey(t.title)));
-                const seeds = likedTracks.slice(0, Math.min(SEEDS, likedTracks.length));
 
-                const results = (await Promise.all(seeds.map(t => scRelated(t.id)))).flat();
+                // On a first launch, start a playable liked track as soon as the
+                // likes response arrives. Recommendations are fetched afterwards.
+                if (!playbackStarted) {
+                    const quickQueue = likedTracks
+                        .filter(t => t && t.id && t.access !== 'blocked' &&
+                            t.streamable !== false &&
+                            (!t.embeddable_by || t.embeddable_by === 'all'))
+                        .map(t => ({
+                            id: t.id,
+                            title: t.title || '',
+                            artist: (t.user && t.user.username) || '',
+                            url: t.permalink_url || t.url || '',
+                            art: t.artwork_url || (t.user && t.user.avatar_url) || '',
+                            dur: t.duration || 0
+                        }));
+                    if (quickQueue.length) {
+                        quickQueue.sort(() => Math.random() - .5);
+                        QUEUE = quickQueue.slice(0, 30);
+                        IDX = 0;
+                        LYRICS_FETCHED_ID = null;
+                        updateQueue();
+                        store.set('waveQueue', QUEUE);
+                        store.set('waveWarmTrack', QUEUE[0]);
+                        playCurrent();
+                        playbackStarted = true;
+                        $('#heroNote').textContent = 'Музыка запущена · собираю рекомендации…';
+                    }
+                }
+
+                const seeds = likedTracks.slice(0, Math.min(4, likedTracks.length));
+                const relatedResults = await Promise.all(seeds.map(async track => {
+                    let timer;
+                    try {
+                        // Slow recommendation calls cannot hold the first track
+                        // or block the whole wave builder indefinitely.
+                        const timeout = new Promise(resolve => {
+                            timer = setTimeout(() => resolve([]), 8000);
+                        });
+                        const result = await Promise.race([scRelated(track.id), timeout]);
+                        return Array.isArray(result) ? result : [];
+                    } catch (error) {
+                        console.warn('[SCWave] related tracks failed:', track.id, error);
+                        return [];
+                    } finally {
+                        if (timer) clearTimeout(timer);
+                    }
+                }));
+                const results = relatedResults.flat();
 
                 const found = [];
-                for (const t of results) {
-                    if (!t || !t.id) continue;
-                    if (likedIds.has(t.id)) continue;
-                    if (t.access === 'blocked') continue;
-                    if (t.embeddable_by && t.embeddable_by !== 'all') continue;
-                    const k = normKey(t.title);
-                    if (k.length < 5 || seenKeys.has(k)) continue;
-                    seenKeys.add(k);
+                for (const track of results) {
+                    if (!track || !track.id) continue;
+                    if (likedIds.has(track.id)) continue;
+                    if (track.access === 'blocked') continue;
+                    if (track.embeddable_by && track.embeddable_by !== 'all') continue;
+                    const key = normKey(track.title);
+                    if (key.length < 5 || seenKeys.has(key)) continue;
+                    seenKeys.add(key);
                     found.push({
-                        id: t.id,
-                        title: t.title || '',
-                        artist: (t.user && t.user.username) || '',
-                        url: t.permalink_url || '',
-                        art: t.artwork_url || (t.user && t.user.avatar_url) || '',
-                        dur: t.duration || 0
+                        id: track.id,
+                        title: track.title || '',
+                        artist: (track.user && track.user.username) || '',
+                        url: track.permalink_url || track.url || '',
+                        art: track.artwork_url || (track.user && track.user.avatar_url) || '',
+                        dur: track.duration || 0
                     });
                 }
 
-                if (!found.length) throw new Error('Не нашлось новых треков, попробуй ещё раз');
-                found.sort(() => Math.random() - .5);
-                QUEUE = found.slice(0, WAVE_SIZE);
-                IDX = 0;
-                LYRICS_FETCHED_ID = null;
-                updateQueue();
-                $('#heroNote').textContent = `Готово: ${QUEUE.length} треков`;
-                await playCurrent();
-            } catch (e) {
-                console.error(e);
-                $('#heroNote').textContent = '';
-                toast(e.message || 'Ошибка сборки волны', true);
+                if (found.length) {
+                    found.sort(() => Math.random() - .5);
+                    const current = QUEUE[IDX] || null;
+                    const recommendations = found.filter(track =>
+                        !current || String(track.id) !== String(current.id));
+                    QUEUE = (current ? [current, ...recommendations] : recommendations)
+                        .slice(0, WAVE_SIZE);
+                    IDX = current ? 0 : -1;
+                    if (IDX < 0) {
+                        IDX = 0;
+                        playCurrent();
+                        playbackStarted = true;
+                    }
+                    LYRICS_FETCHED_ID = null;
+                    updateQueue();
+                    store.set('waveQueue', QUEUE);
+                    store.set('waveWarmTrack', QUEUE[0]);
+                    $('#heroNote').textContent = 'Готово: ' + QUEUE.length + ' треков';
+                } else if (playbackStarted) {
+                    store.set('waveQueue', QUEUE);
+                    if (QUEUE[IDX]) store.set('waveWarmTrack', QUEUE[IDX]);
+                    $('#heroNote').textContent = 'Музыка играет';
+                } else {
+                    throw new Error('Не нашлось доступных треков для воспроизведения');
+                }
+            } catch (error) {
+                console.error('[SCWave] wave build failed:', error);
+                $('#heroNote').textContent = playbackStarted ? 'Музыка играет' : '';
+                if (!playbackStarted) toast(error.message || 'Ошибка запуска музыки', true);
             } finally {
                 BUSY = false;
                 $('#orb').classList.remove('busy');
@@ -4840,7 +4940,13 @@
             applyPrefs();
             updateHero();
             bindEvents();
-            ensureSoundCloudWidgetApi().catch(error =>
+            const warmTrack = QUEUE[0] || store.get('waveWarmTrack', null);
+            ensureSoundCloudWidgetApi().then(() => {
+                if (warmTrack && warmTrack.id && !SC_WIDGET_FRAME) {
+                    const warmToken = ++LOAD_TOKEN;
+                    showOfficialWidget(warmTrack, warmToken, 'prewarm');
+                }
+            }).catch(error =>
                 console.warn('[SCWave] SoundCloud Widget API preload failed:', error));
             updateAccountUI();
             // Resolve the public client_id in the background so the first tap
