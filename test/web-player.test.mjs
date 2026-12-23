@@ -63,8 +63,8 @@ test("a prewarmed track starts synchronously from the Play gesture", () => {
   const cachedStart = sourceBetween.call(null, "if (sameLoadedTrack) {", "} else {");
   assert.match(widget, /startSoundCloudWidgetWatchdog\(track, token\)/);
   assert.match(cachedStart, /SC_WIDGET_LOADING = false/);
-  assert.match(cachedStart, /SC_WIDGET\.play\(\)/);
-  assert.ok(cachedStart.indexOf("SC_WIDGET.play()") <
+  assert.match(cachedStart, /playSoundCloudWidget\('prewarmed-user-gesture'\)/);
+  assert.ok(cachedStart.indexOf("playSoundCloudWidget('prewarmed-user-gesture')") <
     cachedStart.indexOf("loadTrackInSoundCloudWidget(track, token, true)"),
     "the first attempt must call play() synchronously; reloading is only a catch fallback");
 });
@@ -76,7 +76,7 @@ test("Widget.load uses the Android APK callback-in-options calling convention", 
 
   const load = sourceBetween("function loadTrackInSoundCloudWidget(", "function bindSoundCloudWidget(");
   assert.match(load, /SC_WIDGET\.load\(trackUrl, widgetOptionsForTrack\(/);
-  assert.match(load, /SC_WIDGET\.play\(\)/);
+  assert.match(load, /playSoundCloudWidget\('already-loaded'\)/);
   assert.match(load, /isLatestLoad\(\)/);
 });
 
