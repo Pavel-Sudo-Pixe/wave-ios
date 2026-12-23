@@ -3462,10 +3462,20 @@
                 }
             }).catch(error => {
                 if (SC_WIDGET_FRAME !== iframe) return;
-                WANT_PLAY = false;
+                // Release a half-created frame so the next fallback attempt can retry.
+                SC_WIDGET_FRAME = null;
+                SC_WIDGET = null;
+                SC_WIDGET_READY = false;
                 SC_WIDGET_LOADING = false;
+                SC_WIDGET_ACTIVE = false;
+                SC_WIDGET_TOKEN = 0;
+                WANT_PLAY = false;
+                PLAYING = false;
+                $('#player').classList.remove('sc-widget-active');
+                wrap.replaceChildren();
+                wrap.hidden = true;
                 console.warn('[SCWave] SoundCloud Widget API unavailable:', error);
-                toast('Не удалось подключить SoundCloud Player API. Проверь интернет.', true);
+                toast('Не удалось подключить резервный SoundCloud-плеер. Проверь интернет и нажми Play ещё раз.', true);
             });
 
             if (reason === 'drm-protected' || reason === 'encrypted-hls') {
