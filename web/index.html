@@ -1117,7 +1117,6 @@
                 }
 
         #scAudio { display: none; }
-        /* The official player is kept off-screen only for DRM-only fallback tracks. */
         /* Match the Android APK: keep a full-size official player off-screen. */
         #scWidgetWrap {
             position: fixed !important;
@@ -3209,7 +3208,13 @@
             clearTimeout(SC_WIDGET_WATCHDOG);
             SC_WIDGET_WATCHDOG = setTimeout(() => {
                 if (token !== LOAD_TOKEN || !SC_WIDGET_ACTIVE || STARTED || !WANT_PLAY) return;
-                if (SC_WIDGET_RETRY_COUNT < 1) {
+                if (!SC_WIDGET_READY) {
+                    if (SC_WIDGET_RETRY_COUNT < 1) {
+                        SC_WIDGET_RETRY_COUNT++;
+                        startSoundCloudWidgetWatchdog(track, token);
+                        return;
+                    }
+                } else if (SC_WIDGET_RETRY_COUNT < 1) {
                     SC_WIDGET_RETRY_COUNT++;
                     loadTrackInSoundCloudWidget(track, token, true);
                     return;
@@ -3427,6 +3432,7 @@
             SC_WIDGET_POSITION = 0;
             SC_WIDGET_LOADING = !prewarming && !sameLoadedTrack;
             WANT_PLAY = !prewarming;
+            if (!prewarming) startSoundCloudWidgetWatchdog(track, token);
             PLAYING = false;
             STARTED = false;
             $('#bPlay').innerHTML = ic('play');
