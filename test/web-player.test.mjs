@@ -41,6 +41,7 @@ test("the SoundCloud iframe is invisible and reserved for protected or failed tr
   assert.match(html, /iframe\.style\.pointerEvents = 'none'/);
   assert.match(html, /showOfficialWidget\(track, diagnosisToken, 'drm-protected'\)/);
   assert.match(html, /showOfficialWidget\(track, token, 'hls-upstream-error'\)/);
+  assert.doesNotMatch(html, /<link[^>]+w\.soundcloud\.com\/player\/api\.js/);
 
   const init = sourceBetween("async function init()", "init();");
   assert.doesNotMatch(init, /ensureSoundCloudWidgetApi\(\)/);
@@ -75,6 +76,12 @@ test("HLS fallback chooses native iOS playback or Hls.js and guards stale tracks
   assert.match(hls, /token !== LOAD_TOKEN/);
   assert.match(hls, /if \(!hlsOnly\)[\s\S]*?playCurrent\(\)/);
   assert.match(hls, /showOfficialWidget\(track, token, 'drm-protected'\)/);
+});
+
+test("HLS play requests unlock the same audio element inside the tap", () => {
+  const play = sourceBetween("function playCurrent()", "function nextTrack()");
+  assert.match(play, /upcomingPreflight\.kind === 'hls'[\s\S]*?primeSilentAudioElementForGesture\(\)/);
+  assert.match(html, /function primeSilentAudioElementForGesture\(\)[\s\S]*?AUDIO_EL\.play\(\)/);
 });
 
 test("HLS-only tracks fall back to the official player after a failed HLS attempt", () => {
