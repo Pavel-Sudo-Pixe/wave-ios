@@ -11,9 +11,6 @@
     <link rel="manifest" href="./manifest.webmanifest">
     <link rel="icon" href="./icon.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" href="./icon.svg">
-    <link rel="dns-prefetch" href="//w.soundcloud.com">
-    <link rel="preconnect" href="https://w.soundcloud.com" crossorigin>
-    <link rel="preload" as="script" href="https://w.soundcloud.com/player/api.js">
     <link rel="dns-prefetch" href="//api-v2.soundcloud.com">
     <link rel="preconnect" href="https://api-v2.soundcloud.com" crossorigin>
     <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
@@ -3079,27 +3076,34 @@
         }
 
         async function preflightQueuePlayback(tracks) {
-            const candidates = (Array.isArray(tracks) ? tracks : []).slice(0, 6);
+            const prefixLength = Math.max(0, IDX + 1);
+            const candidates = (Array.isArray(tracks) ? tracks : [])
+                .slice(prefixLength, prefixLength + 6);
             const results = await Promise.all(candidates.map(track => preflightTrackPlayback(track)));
-            if (IDX >= 0 || WANT_PLAY || !QUEUE.length) return results;
+            if (!QUEUE.length || (IDX < 0 && WANT_PLAY)) return results;
 
             const rank = { progressive: 0, hls: 1, unknown: 2, widget: 3, checking: 2 };
             const original = QUEUE.slice();
+            const prefix = IDX >= 0 ? original.slice(0, IDX + 1) : [];
+            const tail = original.slice(prefix.length);
             const order = new Map(candidates.map((track, index) => [
                 String(track.id),
                 rank[results[index] && results[index].kind] ?? 2
             ]));
-            QUEUE = original.map((track, index) => ({ track, index,
-                rank: order.has(String(track.id)) ? order.get(String(track.id)) : 2 }))
-                .sort((a, b) => a.rank - b.rank || a.index - b.index)
+            const sortedTail = tail.map((track, index) => ({
+                track,
+                index,
+                rank: order.has(String(track.id)) ? order.get(String(track.id)) : 2
+            })).sort((a, b) => a.rank - b.rank || a.index - b.index)
                 .map(item => item.track);
+            QUEUE = prefix.concat(sortedTail);
             updateQueue();
             store.set('waveQueue', QUEUE);
-            store.set('waveWarmTrack', QUEUE[0]);
+            if (QUEUE[IDX >= 0 ? IDX : 0]) store.set('waveWarmTrack', QUEUE[IDX >= 0 ? IDX : 0]);
             return results;
         }
 
-        function isIOSNativeHlsHost() {
+                function isIOSNativeHlsHost() {
             const telegramPlatform = window.SCWaveTelegram && window.SCWaveTelegram.platform;
             const ua = navigator.userAgent || '';
             const isIOS = telegramPlatform === 'ios' || /iPad|iPhone|iPod/i.test(ua);
