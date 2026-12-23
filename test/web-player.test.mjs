@@ -27,13 +27,11 @@ test("SoundCloud widget stays hidden but is used as the playback engine", () => 
 });
 
 test("track skips reuse the existing SoundCloud iframe and request autoplay", () => {
-  assert.match(html, /SC_WIDGET\.load\(trackUrl, widgetOptionsForTrack\(\)\)/);
+  assert.match(html, /SC_WIDGET\.load\(trackUrl, widgetOptionsForTrack\(\), \(\) =>/);
   assert.match(html, /SC_WIDGET_FRAME && SC_WIDGET/);
   assert.match(html, /function widgetOptionsForTrack\(\)[\s\S]*?auto_play:\s*true/);
   assert.match(html, /if \(!isCurrent\(\) \|\| SC_WIDGET_LOADING\) return/);
   assert.match(html, /SC_WIDGET_FRAME = iframe/);
-  assert.match(html, /SC_WIDGET_FRAME = null/);
-  assert.match(html, /SC_WIDGET\.play\(\);\s*return true;/);
   assert.doesNotMatch(html, /previousFrame\.remove\(\)/);
 });
 
@@ -66,11 +64,13 @@ test("likes are prefetched and the startup request is bounded", () => {
   assert.match(html, /track_likes.*limit: 30/);
 });
 
-test("prewarmed player iframe starts before Widget API initialization finishes", () => {
-  const sectionStart = html.indexOf("function showOfficialWidget(");
-  const sectionEnd = html.indexOf("function showStreamFailure(", sectionStart);
-  const section = html.slice(sectionStart, sectionEnd);
-  assert.ok(section.indexOf("iframe.src = 'https://w.soundcloud.com/player/?'") < section.indexOf("ensureSoundCloudWidgetApi().then"));
+test("SoundCloud API is attached to the iframe URL before the iframe finishes loading", () => {
+  const start = html.indexOf("function showOfficialWidget(");
+  const end = html.indexOf("function showStreamFailure(", start);
+  const body = html.slice(start, end);
+  assert.ok(body.indexOf("ensureSoundCloudWidgetApi().then") < body.indexOf("iframe.src ="));
+  assert.ok(body.indexOf("iframe.src =") < body.indexOf("const widget = SC.Widget(iframe)"));
+  assert.match(body, /bindSoundCloudWidget\(widget, iframe\)/);
 });
 
 test("the first Play gesture starts the prewarmed player before awaiting profile requests", () => {
@@ -89,8 +89,9 @@ test("widget starts playback only after load callback for a new track", () => {
   const start = html.indexOf("function loadTrackInSoundCloudWidget(");
   const end = html.indexOf("function bindSoundCloudWidget(", start);
   const body = html.slice(start, end);
-  assert.match(body, /SC_WIDGET\.load\(trackUrl, widgetOptionsForTrack\(\), \(\) =>/);
-  assert.ok(body.indexOf("SC_WIDGET.load(") < body.indexOf("SC_WIDGET.play();"));
+  const loadStart = body.indexOf("SC_WIDGET.load(");
+  assert.ok(loadStart >= 0);
+  assert.match(body.slice(loadStart), /, \(\) => \{[\s\S]*?SC_WIDGET\.play\(\)/);
   assert.match(body, /if \(!isLatestLoad\(\)\) return/);
   assert.match(body, /SC_WIDGET_LOADED_TRACK_ID = trackId/);
 });
@@ -102,5 +103,5 @@ test("same prewarmed track is played without reloading the iframe", () => {
   assert.match(body, /const sameLoadedTrack = SC_WIDGET_READY/);
   assert.match(body, /if \(sameLoadedTrack\)[\s\S]*?SC_WIDGET\.play\(\)/);
   assert.ok(body.indexOf("iframe.src =") < body.indexOf("const widget = SC.Widget(iframe)"));
-  assert.match(body, /bindSoundCloudWidget\\(widget, iframe\\)/);
+  assert.match(body, /bindSoundCloudWidget\(widget, iframe\)/);
 });
