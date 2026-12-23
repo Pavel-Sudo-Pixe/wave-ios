@@ -3193,9 +3193,21 @@
                 if (String(track.id) !== String(SC_WIDGET_INITIAL_TRACK_ID)) {
                     loadTrackInSoundCloudWidget(track, token);
                 } else if (WANT_PLAY && !PLAYING) {
-                    SC_WIDGET_LOADING = false;
-                    try { widget.play(); }
-                    catch (error) { console.warn('[SCWave] initial widget play failed:', error); }
+                    const pendingTrack = QUEUE[IDX] || SC_WIDGET_TRACK;
+                    if (pendingTrack && String(pendingTrack.id) === String(SC_WIDGET_INITIAL_TRACK_ID)) {
+                        if (IDX < 0) {
+                            QUEUE = [pendingTrack];
+                            IDX = 0;
+                            updateQueue();
+                            store.set('waveQueue', QUEUE);
+                            store.set('waveWarmTrack', pendingTrack);
+                        }
+                        loadTrackInSoundCloudWidget(pendingTrack, token, true);
+                    } else {
+                        SC_WIDGET_LOADING = false;
+                        try { widget.play(); }
+                        catch (error) { console.warn('[SCWave] initial widget play failed:', error); }
+                    }
                 }
             });
 
@@ -3577,22 +3589,32 @@
         function primeAudio() {
             if (!AUDIO_EL) bindAudioEvents();
 
-            // The user gesture belongs to the hidden SoundCloud player. Do not
-            // pause/reset a prewarmed widget and then lose the gesture while
-            // buildWave awaits profile/network requests.
+            // Start the prewarmed SoundCloud item from the actual tap. Reuse
+            // the iframe, but reload the same URL with auto_play=true; mobile
+            // WebViews can reject a bare widget.play() on an idle hidden frame.
             if (SC_WIDGET_FRAME && SC_WIDGET_TRACK) {
+                if (IDX < 0) {
+                    if (!QUEUE.length) QUEUE = [SC_WIDGET_TRACK];
+                    const warmedIndex = QUEUE.findIndex(track =>
+                        String(track.id) === String(SC_WIDGET_TRACK.id));
+                    IDX = warmedIndex >= 0 ? warmedIndex : 0;
+                    updateQueue();
+                    store.set('waveQueue', QUEUE);
+                    store.set('waveWarmTrack', QUEUE[IDX]);
+                }
+                const selectedTrack = QUEUE[IDX] || SC_WIDGET_TRACK;
                 SC_WIDGET_ACTIVE = true;
                 SC_WIDGET_TOKEN = LOAD_TOKEN;
                 SC_WIDGET_LOADING = !SC_WIDGET_READY;
                 WANT_PLAY = true;
                 PLAYING = false;
                 STARTED = false;
+                SC_WIDGET_PAUSED_BY_USER = false;
                 $('#player').classList.add('sc-widget-active');
                 document.body.classList.remove('playing');
                 $('#bPlay').innerHTML = ic('play');
                 if (SC_WIDGET && SC_WIDGET_READY && !SC_WIDGET_LOADING) {
-                    try { SC_WIDGET.play(); }
-                    catch (error) { console.warn('[SCWave] gesture play failed:', error); }
+                    loadTrackInSoundCloudWidget(selectedTrack, LOAD_TOKEN, true);
                 }
                 syncMedia();
                 return;
@@ -3696,7 +3718,10 @@
             BUSY = true;
             $('#orb').classList.add('busy');
             $('#heroNote').textContent = 'Запускаю музыку…';
-            let playbackStarted = false;
+            let playbackStarted = !!(
+                SC_WIDGET_ACTIVE && SC_WIDGET_TRACK &&
+                WANT_PLAY && (SC_WIDGET_LOADING || PLAYING)
+            );
 
             try {
                 // Use the prewarmed item immediately, even when the likes request
