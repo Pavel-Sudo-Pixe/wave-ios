@@ -123,5 +123,5 @@ test("wave generation starts the first track before requesting recommendations",
 });
 
 test("service worker cache version is bumped for the new widget playback architecture", () => {
-  assert.match(serviceWorker, /scwave-shell-v32/);
+  assert.match(serviceWorker, /scwave-shell-v33/);
 });
