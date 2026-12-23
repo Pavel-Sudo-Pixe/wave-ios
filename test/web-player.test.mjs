@@ -40,7 +40,8 @@ test("the SoundCloud iframe is invisible and reserved for protected or failed tr
   assert.match(html, /iframe\.style\.opacity = '0'/);
   assert.match(html, /iframe\.style\.pointerEvents = 'none'/);
   assert.match(html, /showOfficialWidget\(track, diagnosisToken, 'drm-protected'\)/);
-  assert.match(html, /showOfficialWidget\(track, token, 'hls-upstream-error'\)/);
+  assert.match(sourceBetween("async function startHlsFallback(", "function streamURLForTrack("),
+    /showOfficialWidget\(track, token,[\s\S]*?hls-unavailable/);
   assert.doesNotMatch(html, /<link[^>]+w\.soundcloud\.com\/player\/api\.js/);
 
   const init = sourceBetween("async function init()", "init();");
