@@ -3289,16 +3289,16 @@
             SC_WIDGET_INITIAL_TRACK_ID = String(track.id);
             SC_WIDGET_READY = false;
 
-            // Attach the Widget API before iframe navigation. Otherwise the
-            // iframe can emit READY before the listener exists, leaving READY false.
+            // Set the SoundCloud URL first so the Widget API can read its origin,
+            // then synchronously attach listeners before the iframe finishes loading.
             ensureSoundCloudWidgetApi().then(SC => {
                 if (SC_WIDGET_FRAME !== iframe) return;
+                iframe.src = 'https://w.soundcloud.com/player/?' + params.toString();
                 if (!SC_WIDGET) {
                     const widget = SC.Widget(iframe);
                     SC_WIDGET = widget;
                     bindSoundCloudWidget(widget, iframe);
                 }
-                iframe.src = 'https://w.soundcloud.com/player/?' + params.toString();
             }).catch(error => {
                 if (SC_WIDGET_FRAME !== iframe) return;
                 WANT_PLAY = false;
