@@ -97,6 +97,15 @@ test("HLS fallback chooses native iOS playback or Hls.js and guards stale tracks
   assert.match(hls, /showOfficialWidget\(track, token, 'drm-protected'\)/);
 });
 
+test("resume reuses a valid source and does not mask failed stream diagnosis", () => {
+  const play = sourceBetween("function playCurrent()", "function nextTrack()");
+  assert.match(play, /alreadyHasCurrentSource[\s\S]*?!AUDIO_EL\.error/);
+  assert.match(play, /if \(SC_WIDGET_ACTIVE && PLAYING && SC_WIDGET_TRACK_ID === trackId\) return/);
+  assert.match(play, /AUDIO_EL\.dataset\.streamMode !== 'failed'/);
+  const audioEvents = sourceBetween("function bindAudioEvents()", "function hlsURLForTrack(");
+  assert.match(audioEvents, /AUDIO_EL\.dataset\.streamMode = 'failed'[\s\S]*?showStreamFailure\(track, code\)/);
+});
+
 test("HLS play requests unlock the same audio element inside the tap", () => {
   const play = sourceBetween("function playCurrent()", "function nextTrack()");
   assert.match(play, /upcomingPreflight\.kind === 'hls'[\s\S]*?primeSilentAudioElementForGesture\(\)/);
