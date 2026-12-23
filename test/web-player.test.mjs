@@ -68,6 +68,20 @@ test("cached queue Play starts the real track synchronously from the tap", () =>
   assert.ok(build.indexOf("playCurrent();") < build.indexOf("Promise.all(seeds.map"));
 });
 
+test("stream URLs work while browser-side client_id is still loading", () => {
+  const progressive = sourceBetween("function streamURLForTrack(", "function schedulePlay()");
+  assert.match(progressive, /const path = '\/api\/stream\/'/);
+  assert.match(progressive, /return CFG\.client_id \? path \+/);
+  assert.doesNotMatch(progressive, /if \(!CFG\.client_id\)/);
+
+  const hlsUrl = sourceBetween("function hlsURLForTrack(", "function classifyStreamPlayback(");
+  assert.match(hlsUrl, /return CFG\.client_id \? path \+/);
+
+  const preflight = sourceBetween("function preflightTrackPlayback(", "async function preflightQueuePlayback(");
+  assert.doesNotMatch(preflight, /!CFG\.client_id/);
+  assert.match(preflight, /const statusURL = '\/api\/stream-status\/'/);
+});
+
 test("HLS fallback chooses native iOS playback or Hls.js and guards stale tracks", () => {
   const hls = sourceBetween("async function startHlsFallback(", "function streamURLForTrack(");
   assert.match(hls, /isIOSNativeHlsHost\(\)/);
