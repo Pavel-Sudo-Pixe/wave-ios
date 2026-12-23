@@ -3219,12 +3219,15 @@
             }
 
             const prewarming = reason === 'prewarm';
+            const requestedTrackId = String(track.id);
+            const sameLoadedTrack = SC_WIDGET_READY &&
+                SC_WIDGET_LOADED_TRACK_ID === requestedTrackId;
             SC_WIDGET_ACTIVE = !prewarming;
             SC_WIDGET_TOKEN = token;
             SC_WIDGET_TRACK = track;
-            SC_WIDGET_TRACK_ID = String(track.id);
+            SC_WIDGET_TRACK_ID = requestedTrackId;
             SC_WIDGET_POSITION = 0;
-            SC_WIDGET_LOADING = !prewarming;
+            SC_WIDGET_LOADING = !prewarming && !sameLoadedTrack;
             WANT_PLAY = !prewarming;
             PLAYING = false;
             STARTED = false;
@@ -3236,7 +3239,15 @@
 
             // Reuse the same SoundCloud iframe/API instance after the first track.
             if (SC_WIDGET_FRAME && SC_WIDGET) {
-                if (!prewarming && SC_WIDGET_READY) loadTrackInSoundCloudWidget(track, token);
+                if (!prewarming && SC_WIDGET_READY) {
+                    if (sameLoadedTrack) {
+                        SC_WIDGET_LOADING = false;
+                        try { SC_WIDGET.play(); }
+                        catch (error) { console.warn('[SCWave] play preloaded item failed:', error); }
+                    } else {
+                        loadTrackInSoundCloudWidget(track, token);
+                    }
+                }
                 return;
             }
             if (SC_WIDGET_FRAME) {
