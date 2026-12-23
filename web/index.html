@@ -3786,8 +3786,11 @@
 
             const track = QUEUE[IDX];
             const trackId = String(track.id);
+            const alreadyHasCurrentSource = AUDIO_EL.dataset.trackId === trackId &&
+                !!AUDIO_EL.src && !AUDIO_EL.ended &&
+                ['progressive', 'hls'].includes(AUDIO_EL.dataset.streamMode);
             const upcomingPreflight = STREAM_PREFLIGHTS.get(trackId);
-            if (!PRIMING && !PLAYING && upcomingPreflight &&
+            if (!PRIMING && !PLAYING && !alreadyHasCurrentSource && upcomingPreflight &&
                 !upcomingPreflight.promise && upcomingPreflight.kind === 'hls' &&
                 !HLS_FAILED_IDS.has(trackId)) {
                 primeSilentAudioElementForGesture();
