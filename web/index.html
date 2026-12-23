@@ -1855,7 +1855,6 @@
                     </div>
                     <a id="scLink" class="cb flat" href="#" target="_blank" title="Открыть в SoundCloud"></a>
                 </div>
-                <div id="scWidgetWrap" hidden aria-hidden="true"></div>
                 <div class="row">
                     <span class="time" id="tCur">0:00</span>
                     <input type="range" id="seek" min="0" max="1000" value="0">
@@ -1875,6 +1874,9 @@
             </div>
         </div>
     </div>
+
+    <!-- Keep the prewarmed player outside the initially hidden player panel. -->
+    <div id="scWidgetWrap" hidden aria-hidden="true"></div>
 
     <div id="queue" class="glass" hidden>
         <h3>Очередь воспроизведения</h3>
