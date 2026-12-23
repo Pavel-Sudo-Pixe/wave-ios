@@ -2077,6 +2077,7 @@
         let SC_WIDGET_LOADING = false;
         let SC_WIDGET_PAUSED_BY_USER = false;
         let SC_WIDGET_INITIAL_TRACK_ID = null;
+        let SC_WIDGET_INITIAL_AUTOPLAY = false;
         let SC_WIDGET_LOADED_TRACK_ID = null;
         let HLS_INSTANCE = null;
         let HLS_TRACK_ID = null;
@@ -3202,7 +3203,13 @@
                             store.set('waveQueue', QUEUE);
                             store.set('waveWarmTrack', pendingTrack);
                         }
-                        loadTrackInSoundCloudWidget(pendingTrack, token, true);
+                        if (!SC_WIDGET_INITIAL_AUTOPLAY) {
+                            loadTrackInSoundCloudWidget(pendingTrack, token, true);
+                        } else {
+                            SC_WIDGET_LOADING = false;
+                            try { widget.play(); }
+                            catch (error) { console.warn('[SCWave] initial widget play failed:', error); }
+                        }
                     } else {
                         SC_WIDGET_LOADING = false;
                         try { widget.play(); }
@@ -3312,6 +3319,7 @@
             wrap.hidden = false;
             SC_WIDGET_FRAME = iframe;
             SC_WIDGET_INITIAL_TRACK_ID = String(track.id);
+            SC_WIDGET_INITIAL_AUTOPLAY = !prewarming;
             SC_WIDGET_READY = false;
 
             // Set the SoundCloud URL first so the Widget API can read its origin,
