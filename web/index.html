@@ -3772,6 +3772,28 @@
             }
         }
 
+        function waitForActualPlayback(token, timeoutMs = 12000) {
+            return new Promise(resolve => {
+                let settled = false;
+                let interval = null;
+                let timeout = null;
+                const finish = started => {
+                    if (settled) return;
+                    settled = true;
+                    if (interval) clearInterval(interval);
+                    if (timeout) clearTimeout(timeout);
+                    resolve(!!started);
+                };
+                const check = () => {
+                    if (token !== LOAD_TOKEN) finish(false);
+                    else if (PLAYING) finish(true);
+                };
+                interval = setInterval(check, 100);
+                timeout = setTimeout(() => finish(token === LOAD_TOKEN && PLAYING), timeoutMs);
+                check();
+            });
+        }
+
         function primeAudio() {
             if (!AUDIO_EL) bindAudioEvents();
             if (SC_WIDGET_ACTIVE && PLAYING) return;
@@ -3956,17 +3978,22 @@
             BUSY = true;
             $('#orb').classList.add('busy');
             $('#heroNote').textContent = 'Запускаю музыку…';
-            let playbackStarted = !!(
+
+            // A request is not proof of playback. Only the audio/widget PLAYING
+            // event may mark the wave as started.
+            let playbackRequested = !!(
                 WANT_PLAY && (
                     (SC_WIDGET_ACTIVE && (SC_WIDGET_LOADING || PLAYING)) ||
                     (AUDIO_EL && Number(AUDIO_EL.dataset.loadToken || 0) === LOAD_TOKEN &&
                         ['progressive', 'hls', 'widget'].includes(AUDIO_EL.dataset.streamMode))
                 )
             );
+            let playbackCheck = playbackRequested && !PLAYING
+                ? waitForActualPlayback(LOAD_TOKEN, 12000)
+                : Promise.resolve(PLAYING);
 
             try {
-                // Use the prewarmed item immediately, even when the likes request
-                // has not finished populating QUEUE yet.
+                // Use a prewarmed track immediately, before the likes request.
                 if (IDX < 0) {
                     const instantTrack = QUEUE[0] ||
                         SC_WIDGET_TRACK ||
@@ -3979,20 +4006,24 @@
                         updateQueue();
                         store.set('waveQueue', QUEUE);
                         store.set('waveWarmTrack', QUEUE[IDX]);
+                        showPlayer();
+                        updateNow();
                         playCurrent();
-                        playbackStarted = true;
-                        $('#heroNote').textContent = 'Воспроизведение';
+                        playbackRequested = WANT_PLAY;
+                        playbackCheck = playbackRequested && !PLAYING
+                            ? waitForActualPlayback(LOAD_TOKEN, 12000)
+                            : Promise.resolve(PLAYING);
                     }
                 }
 
                 if (!CFG.token && !CFG.user) {
-                    if (playbackStarted) return;
+                    if (playbackRequested || PLAYING) return;
                     throw new Error('Сначала подключи профиль SoundCloud');
                 }
 
                 const likedTracks = await getLikedTracksFast();
                 if (!likedTracks.length) {
-                    if (playbackStarted) return;
+                    if (playbackRequested || PLAYING) return;
                     throw new Error('Лайков пока нет: полайкай несколько треков');
                 }
 
@@ -4000,9 +4031,10 @@
                 [...LIKED].forEach(id => likedIds.add(id));
                 const seenKeys = new Set(likedTracks.map(t => normKey(t.title)));
 
-                // On a first launch, start a playable liked track as soon as the
-                // likes response arrives. Recommendations are fetched afterwards.
-                if (!playbackStarted) {
+                // If no queue was ready at tap time, build it now and attempt
+                // playback once. If the WebView rejects delayed autoplay, the
+                // player screen remains open so the user's next Play tap is direct.
+                if (!playbackRequested && !PLAYING) {
                     const quickQueue = makeQuickWaveQueue(likedTracks);
                     if (quickQueue.length) {
                         QUEUE = quickQueue;
@@ -4011,11 +4043,15 @@
                         updateQueue();
                         store.set('waveQueue', QUEUE);
                         store.set('waveWarmTrack', QUEUE[0]);
+                        showPlayer();
+                        updateNow();
                         preflightQueuePlayback(QUEUE).catch(error =>
                             console.warn('[SCWave] playback preflight queue failed:', error));
                         playCurrent();
-                        playbackStarted = true;
-                        $('#heroNote').textContent = 'Музыка запущена · собираю рекомендации…';
+                        playbackRequested = WANT_PLAY;
+                        playbackCheck = playbackRequested && !PLAYING
+                            ? waitForActualPlayback(LOAD_TOKEN, 12000)
+                            : Promise.resolve(PLAYING);
                     }
                 }
 
@@ -4068,8 +4104,13 @@
                     IDX = current ? 0 : -1;
                     if (IDX < 0) {
                         IDX = 0;
+                        showPlayer();
+                        updateNow();
                         playCurrent();
-                        playbackStarted = true;
+                        playbackRequested = WANT_PLAY;
+                        playbackCheck = playbackRequested && !PLAYING
+                            ? waitForActualPlayback(LOAD_TOKEN, 12000)
+                            : Promise.resolve(PLAYING);
                     }
                     LYRICS_FETCHED_ID = null;
                     updateQueue();
@@ -4077,18 +4118,37 @@
                     store.set('waveWarmTrack', QUEUE[0]);
                     preflightQueuePlayback(QUEUE).catch(error =>
                         console.warn('[SCWave] recommendation preflight failed:', error));
-                    $('#heroNote').textContent = 'Готово: ' + QUEUE.length + ' треков';
-                } else if (playbackStarted) {
+                } else if (playbackRequested || PLAYING) {
                     store.set('waveQueue', QUEUE);
                     if (QUEUE[IDX]) store.set('waveWarmTrack', QUEUE[IDX]);
-                    $('#heroNote').textContent = 'Музыка играет';
-                } else {
+                } else if (!QUEUE.length) {
                     throw new Error('Не нашлось доступных треков для воспроизведения');
+                }
+
+                const playbackStarted = PLAYING || await playbackCheck || PLAYING;
+                if (playbackStarted) {
+                    $('#heroNote').textContent = 'Готово: ' + QUEUE.length + ' треков';
+                } else if (QUEUE.length && QUEUE[IDX]) {
+                    // Do not announce success when the browser only accepted the
+                    // playlist request. Expose the in-app Play button for a fresh tap.
+                    showPlayer();
+                    updateNow();
+                    toast('Плейлист собран, но звук не запустился автоматически. Нажми Play.', true);
+                } else {
+                    throw new Error('Не удалось запустить первый трек волны');
                 }
             } catch (error) {
                 console.error('[SCWave] wave build failed:', error);
-                $('#heroNote').textContent = playbackStarted ? 'Музыка играет' : '';
-                if (!playbackStarted) toast(error.message || 'Ошибка запуска музыки', true);
+                if (PLAYING) {
+                    $('#heroNote').textContent = 'Музыка играет';
+                } else if (QUEUE.length && QUEUE[IDX]) {
+                    showPlayer();
+                    updateNow();
+                    toast('Плейлист готов, но звук не запустился. Нажми Play.', true);
+                } else {
+                    $('#heroNote').textContent = '';
+                    toast(error.message || 'Ошибка запуска музыки', true);
+                }
             } finally {
                 BUSY = false;
                 $('#orb').classList.remove('busy');
