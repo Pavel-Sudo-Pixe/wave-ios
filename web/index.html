@@ -13,6 +13,8 @@
     <link rel="apple-touch-icon" href="./icon.svg">
     <link rel="dns-prefetch" href="//w.soundcloud.com">
     <link rel="preconnect" href="https://w.soundcloud.com" crossorigin>
+    <link rel="preload" as="script" href="https://w.soundcloud.com/player/api.js">
+    <script src="https://w.soundcloud.com/player/api.js" async></script>
     <link rel="dns-prefetch" href="//api-v2.soundcloud.com">
     <link rel="preconnect" href="https://api-v2.soundcloud.com" crossorigin>
     <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
@@ -3071,6 +3073,7 @@
             SC_WIDGET_TRACK = track;
             SC_WIDGET_TRACK_ID = trackId;
             SC_WIDGET_POSITION = 0;
+            SC_WIDGET_LOADING = true;
             WANT_PLAY = true;
             PLAYING = false;
             STARTED = false;
@@ -3080,24 +3083,39 @@
             document.body.classList.remove('playing');
             syncMedia();
 
+            const isLatestLoad = () =>
+                SC_WIDGET && SC_WIDGET_TOKEN === token &&
+                LOAD_TOKEN === token &&
+                SC_WIDGET_TRACK_ID === trackId &&
+                String(QUEUE[IDX] && QUEUE[IDX].id) === trackId;
+
             try {
-                if (SC_WIDGET_LOADED_TRACK_ID === trackId) {
-                    SC_WIDGET_LOADING = false;
+                if (SC_WIDGET_LOADED_TRACK_ID === trackId && !SC_WIDGET_LOADING) {
                     SC_WIDGET.play();
                     return true;
                 }
-                SC_WIDGET_LOADING = true;
-                // Keep one initialized iframe. Explicit play() follows load()
-                // so WebViews start the new item instead of remaining paused.
-                SC_WIDGET.load(trackUrl, widgetOptionsForTrack());
-                SC_WIDGET_LOADED_TRACK_ID = trackId;
-                SC_WIDGET.play();
+
+                // Widget.load is asynchronous. Wait for SoundCloud's callback
+                // instead of sending play() while the old item is still loaded.
+                SC_WIDGET.load(trackUrl, widgetOptionsForTrack(), () => {
+                    if (!isLatestLoad()) return;
+                    SC_WIDGET_LOADED_TRACK_ID = trackId;
+                    SC_WIDGET_LOADING = false;
+                    if (WANT_PLAY && !PLAYING) {
+                        try { SC_WIDGET.play(); }
+                        catch (error) {
+                            console.warn('[SCWave] play after widget load failed:', error);
+                        }
+                    }
+                });
                 return true;
             } catch (error) {
-                SC_WIDGET_LOADING = false;
-                WANT_PLAY = false;
+                if (isLatestLoad()) {
+                    SC_WIDGET_LOADING = false;
+                    WANT_PLAY = false;
+                }
                 console.warn('[SCWave] SoundCloud widget load failed:', error);
-                toast('Не удалось переключить трек в SoundCloud. Нажми Next ещё раз.', true);
+                toast('SoundCloud не смог загрузить трек. Попробуй ещё раз.', true);
                 return false;
             }
         }
@@ -3163,6 +3181,7 @@
                 if (String(track.id) !== String(SC_WIDGET_INITIAL_TRACK_ID)) {
                     loadTrackInSoundCloudWidget(track, token);
                 } else if (WANT_PLAY && !PLAYING) {
+                    SC_WIDGET_LOADING = false;
                     try { widget.play(); }
                     catch (error) { console.warn('[SCWave] initial widget play failed:', error); }
                 }
@@ -3259,9 +3278,8 @@
             SC_WIDGET_INITIAL_TRACK_ID = String(track.id);
             SC_WIDGET_READY = false;
 
-            // Start the actual SoundCloud document immediately. Loading the
-            // Widget API in parallel must not hold up the iframe/audio request.
-            iframe.src = 'https://w.soundcloud.com/player/?' + params.toString();
+            // Attach the Widget API before iframe navigation. Otherwise the
+            // iframe can emit READY before the listener exists, leaving READY false.
             ensureSoundCloudWidgetApi().then(SC => {
                 if (SC_WIDGET_FRAME !== iframe) return;
                 if (!SC_WIDGET) {
@@ -3269,6 +3287,7 @@
                     SC_WIDGET = widget;
                     bindSoundCloudWidget(widget, iframe);
                 }
+                iframe.src = 'https://w.soundcloud.com/player/?' + params.toString();
             }).catch(error => {
                 if (SC_WIDGET_FRAME !== iframe) return;
                 WANT_PLAY = false;
