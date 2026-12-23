@@ -15,9 +15,13 @@ test("web player inline JavaScript parses", () => {
   }
 });
 
-test("SoundCloud widget stays hidden but is used as the playback engine", () => {
-  assert.match(html, /id="scWidgetWrap" hidden aria-hidden="true"/);
-  assert.match(html, /clip-path:\s*inset\(50%\)/);
+test("official SoundCloud player stays visible and touch-accessible", () => {
+  assert.match(html, /id="scWidgetWrap" aria-label="Официальный плеер SoundCloud"/);
+  assert.doesNotMatch(html, /clip-path:\s*inset\(50%\)/);
+  assert.match(html, /#scWidgetWrap[\s\S]*?height:\s*166px/);
+  assert.match(html, /#scWidget[\s\S]*?opacity:\s*1[\s\S]*?pointer-events:\s*auto/);
+  assert.match(html, /iframe\.style\.opacity = '1'/);
+  assert.match(html, /iframe\.style\.pointerEvents = 'auto'/);
   assert.match(html, /auto_play:\s*prewarming \? 'false' : 'true'/);
   assert.match(html, /showOfficialWidget\(track, token, 'app-player'\)/);
   assert.match(html, /if \(SC_WIDGET_ACTIVE\)[\s\S]*?SC_WIDGET\.play\(\)/);
@@ -47,7 +51,7 @@ test("wave playback starts before fetching recommendations", () => {
   assert.match(build, /setTimeout\(\(\) => resolve\(\[\]\), 8000\)/);
 });
 
-test("last queue and hidden player are warmed before the first Play tap", () => {
+test("last queue and official player are warmed before the first Play tap", () => {
   assert.match(html, /store\.get\('waveQueue', \[\]\)/);
   assert.match(html, /store\.set\('waveQueue', QUEUE\)/);
   assert.match(html, /prewarmSoundCloudPlayer\(QUEUE\[0\]\)/);
