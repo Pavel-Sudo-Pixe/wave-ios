@@ -2913,7 +2913,7 @@
                 if (info.hls_available && hasClearHls && !HLS_FAILED_IDS.has(String(track.id)) &&
                     (info.playback === 'hls' || !hasProgressive)) {
                     toast('Progressive-поток недоступен. Переключаюсь на незашифрованный HLS…');
-                    startHlsFallback(track, diagnosisToken, code);
+                    startHlsFallback(track, diagnosisToken, code, !hasProgressive);
                     return;
                 }
 
@@ -2934,7 +2934,7 @@
             });
         }
 
-        async function startHlsFallback(track, token, code) {
+        async function startHlsFallback(track, token, code, hlsOnly = true) {
             if (!track || token !== LOAD_TOKEN) return;
             // Do not bounce endlessly between HLS and progressive when both
             // transports have already failed for this track.
@@ -2947,7 +2947,8 @@
                 return;
             }
             WANT_PLAY = true;
-            HLS_ONLY_IDS.add(String(track.id));
+            if (hlsOnly) HLS_ONLY_IDS.add(String(track.id));
+            else HLS_ONLY_IDS.delete(String(track.id));
             const source = hlsURLForTrack(track);
             AUDIO_EL.dataset.loadToken = String(token);
             AUDIO_EL.dataset.trackId = String(track.id);
@@ -2995,7 +2996,7 @@
                 HLS_INSTANCE = hls;
                 hls.on(hlsLibrary.Events.MEDIA_ATTACHED, () => {
                     if (HLS_INSTANCE !== hls || token !== LOAD_TOKEN) return;
-                    AUDIO_EL.dataset.activeSrc = AUDIO_EL.currentSrc || AUDIO_EL.src || '';
+                    AUDIO_EL.dataset.activeSrc = AUDIO_EL.src || AUDIO_EL.currentSrc || '';
                     hls.loadSource(source);
                 });
                 hls.on(hlsLibrary.Events.MANIFEST_PARSED, () => {
@@ -3041,30 +3042,19 @@
                     // Some SoundCloud tracks expose only a progressive stream.
                     // A 415 from our HLS route explicitly advertises that fallback;
                     // switch formats automatically instead of leaving playback stopped.
-                    if (HLS_ONLY_IDS.has(String(track.id))) {
-                        HLS_FAILED_IDS.add(String(track.id));
-                        const statusText = status ? ' HTTP ' + status : '';
-                        const detail = manifestError && manifestError.message
-                            ? manifestError.message
-                            : (manifestError && manifestError.error
-                                ? manifestError.error
-                                : responseText);
-                        const detailText = detail ? ': ' + String(detail).replace(/\s+/g, ' ').slice(0, 180) : '';
-                        toast('SoundCloud не загрузил HLS-манифест' + statusText + detailText, true);
-                        return;
-                    }
-                    if ((status === 415 && manifestError && manifestError.fallback === 'progressive') ||
-                        (status >= 500 && status <= 599)) {
-                        HLS_FAILED_IDS.add(String(track.id));
-                        toast('HLS вернул ошибку' + (status ? ' HTTP ' + status : '') +
-                            '. Пробую обычный аудиопоток…');
+                    HLS_FAILED_IDS.add(String(track.id));
+                    if (!HLS_ONLY_IDS.has(String(track.id))) {
+                        toast('HLS недоступен' + (status ? ' HTTP ' + status : '') +
+                            '. Повторно пробую progressive-аудио…');
                         playCurrent();
                         return;
                     }
-
-                    const statusText = status ? ' (HTTP ' + status + ')' : '';
-                    const detailText = responseText ? ': ' + responseText : '';
-                    toast('Не удалось загрузить HLS-манифест' + statusText + detailText, true);
+                    const statusText = status ? ' HTTP ' + status : '';
+                    const detail = manifestError && manifestError.message
+                        ? manifestError.message
+                        : (manifestError && manifestError.error ? manifestError.error : responseText);
+                    const detailText = detail ? ': ' + String(detail).replace(/\s+/g, ' ').slice(0, 180) : '';
+                    toast('SoundCloud не загрузил HLS-манифест' + statusText + detailText, true);
                 });
                 hls.attachMedia(AUDIO_EL);
                 toast('Для этого трека используется HLS. Подготавливаю поток…');
