@@ -63,6 +63,13 @@ test("track capabilities are preflighted and cached before the user taps Play", 
   assert.match(prepare, /info\.kind === 'hls' && !hasProgressive/);
 });
 
+test("stream preflight is limited to a rolling three-track window", () => {
+  const preflight = sourceBetween("async function preflightQueuePlayback(", "function isIOSNativeHlsHost(");
+  assert.match(preflight, /slice\(prefixLength, prefixLength \+ 3\)/);
+  const next = sourceBetween("function nextTrack()", "function prevTrack()");
+  assert.match(next, /schedulePlay\(\);[\s\S]*?preflightQueuePlayback\(QUEUE\)/);
+});
+
 test("cached queue Play starts the real track synchronously from the tap", () => {
   const prime = sourceBetween("function primeAudio()", "function playCurrent()");
   assert.match(prime, /if \(QUEUE\.length\)[\s\S]*?playCurrent\(\)/);
