@@ -5339,6 +5339,10 @@
             applyPrefs();
             updateHero();
             bindEvents();
+            // Fetch the Widget API early; the actual track iframe is prewarmed
+            // as soon as the user's queue is available.
+            ensureSoundCloudWidgetApi().catch(error =>
+                console.warn('[SCWave] Widget API prefetch failed:', error));
             updateAccountUI();
             if (CFG.token || CFG.user) {
                 prepareWaveCache().catch(error =>
