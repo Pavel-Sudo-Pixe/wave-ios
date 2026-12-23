@@ -2062,6 +2062,10 @@
         let SC_WIDGET_POSITION = 0;
         let SC_WIDGET_FRAME = null;
         let SC_WIDGET_READY = false;
+        let SC_WIDGET_TOKEN = 0;
+        let SC_WIDGET_TRACK = null;
+        let SC_WIDGET_LOADING = false;
+        let SC_WIDGET_INITIAL_TRACK_ID = null;
         let HLS_INSTANCE = null;
         let HLS_TRACK_ID = null;
         let hlsLibraryPromise = null;
@@ -2922,29 +2926,20 @@
         }
 
         function clearOfficialWidget() {
-            const previousWidget = SC_WIDGET;
-            const previousFrame = SC_WIDGET_FRAME;
+            // Keep the iframe and API instance alive. Recreating it for each
+            // track forces SoundCloud to bootstrap a slow player on every skip.
+            if (SC_WIDGET_ACTIVE && SC_WIDGET) {
+                try { SC_WIDGET.pause(); } catch (e) {}
+            }
             SC_WIDGET_ACTIVE = false;
-            SC_WIDGET_READY = false;
-            SC_WIDGET = null;
-            SC_WIDGET_FRAME = null;
-            SC_WIDGET_TRACK_ID = null;
-            SC_WIDGET_POSITION = 0;
+            SC_WIDGET_LOADING = false;
             WANT_PLAY = false;
-            if (previousWidget) {
-                try { previousWidget.pause(); } catch (e) {}
-            }
-            if (previousFrame && previousFrame.parentNode) {
-                try { previousFrame.src = 'about:blank'; } catch (e) {}
-                previousFrame.remove();
-            }
-            const wrap = $('#scWidgetWrap');
-            if (wrap) {
-                wrap.replaceChildren();
-                wrap.hidden = true;
-            }
-            const player = $('#player');
-            if (player) player.classList.remove('sc-widget-active');
+            PLAYING = false;
+            SC_WIDGET_TOKEN = 0;
+            document.body.classList.remove('playing');
+            $('#bPlay').innerHTML = ic('play');
+            setVizCapture(false);
+            syncMedia();
         }
 
         function ensureSoundCloudWidgetApi() {
@@ -2985,10 +2980,128 @@
             }
         }
 
+        function widgetOptionsForTrack() {
+            return {
+                auto_play: true,
+                hide_related: true,
+                show_comments: false,
+                show_user: false,
+                show_reposts: false,
+                visual: false,
+                show_teaser: false
+            };
+        }
+
+        function loadTrackInSoundCloudWidget(track, token) {
+            if (!track || !SC_WIDGET || !SC_WIDGET_READY || token !== LOAD_TOKEN) return false;
+            const trackUrl = track.url ||
+                ('https://api.soundcloud.com/tracks/' + encodeURIComponent(track.id));
+
+            SC_WIDGET_TOKEN = token;
+            SC_WIDGET_TRACK = track;
+            SC_WIDGET_TRACK_ID = String(track.id);
+            SC_WIDGET_POSITION = 0;
+            SC_WIDGET_LOADING = true;
+            WANT_PLAY = true;
+            PLAYING = false;
+            STARTED = false;
+            $('#tCur').textContent = '0:00';
+            $('#bPlay').innerHTML = ic('play');
+            document.body.classList.remove('playing');
+            syncMedia();
+
+            try {
+                // load() reuses the already-running iframe. auto_play is handled
+                // inside SoundCloud's player instead of waiting for a new iframe.
+                SC_WIDGET.load(trackUrl, widgetOptionsForTrack());
+                return true;
+            } catch (error) {
+                SC_WIDGET_LOADING = false;
+                WANT_PLAY = false;
+                console.warn('[SCWave] SoundCloud widget load failed:', error);
+                toast('Не удалось переключить трек в SoundCloud. Нажми Next ещё раз.', true);
+                return false;
+            }
+        }
+
+        function bindSoundCloudWidget(widget, iframe) {
+            const events = window.SC && window.SC.Widget && window.SC.Widget.Events || {};
+            const isCurrent = () => SC_WIDGET === widget &&
+                SC_WIDGET_FRAME === iframe &&
+                SC_WIDGET_ACTIVE &&
+                SC_WIDGET_TOKEN === LOAD_TOKEN;
+
+            if (events.PLAY) widget.bind(events.PLAY, () => {
+                if (!isCurrent()) return;
+                SC_WIDGET_LOADING = false;
+                setWidgetPlaybackState(true);
+                const track = SC_WIDGET_TRACK;
+                const token = SC_WIDGET_TOKEN;
+                try {
+                    widget.getDuration(ms => {
+                        if (!isCurrent() || token !== SC_WIDGET_TOKEN ||
+                            !Number.isFinite(ms) || ms <= 0 || !track) return;
+                        track.dur = ms;
+                        $('#tTot').textContent = fmtTime(ms / 1000);
+                        syncMedia();
+                    });
+                } catch (e) {}
+            });
+
+            if (events.PAUSE) widget.bind(events.PAUSE, () => {
+                // Ignore the old track's PAUSE event while load() replaces it.
+                if (!isCurrent() || SC_WIDGET_LOADING) return;
+                setWidgetPlaybackState(false);
+            });
+
+            if (events.FINISH) widget.bind(events.FINISH, () => {
+                if (!isCurrent() || SC_WIDGET_LOADING || !PLAYING) return;
+                setWidgetPlaybackState(false);
+                nextTrack();
+            });
+
+            if (events.PLAY_PROGRESS) widget.bind(events.PLAY_PROGRESS, data => {
+                if (!isCurrent() || SC_WIDGET_LOADING || !data) return;
+                SC_WIDGET_POSITION = Math.max(0, Number(data.currentPosition) || 0) / 1000;
+                $('#tCur').textContent = fmtTime(SC_WIDGET_POSITION);
+                setAudioAnchor(SC_WIDGET_POSITION);
+                if (LYRICS_OPEN) syncLyricsNow(false);
+            });
+
+            if (events.READY) widget.bind(events.READY, () => {
+                if (SC_WIDGET !== widget || SC_WIDGET_FRAME !== iframe) return;
+                SC_WIDGET_READY = true;
+                try {
+                    widget.setVolume(Math.max(0, Math.min(100, Number(PREFS.volume) || 0)));
+                } catch (e) {}
+
+                const track = SC_WIDGET_TRACK;
+                const token = SC_WIDGET_TOKEN;
+                if (!track || token !== LOAD_TOKEN) return;
+
+                // If Next was pressed during initial startup, load only the
+                // most recently requested track once the same player is ready.
+                if (String(track.id) !== String(SC_WIDGET_INITIAL_TRACK_ID)) {
+                    loadTrackInSoundCloudWidget(track, token);
+                } else if (WANT_PLAY && !PLAYING) {
+                    try { widget.play(); }
+                    catch (error) { console.warn('[SCWave] initial widget play failed:', error); }
+                }
+            });
+
+            if (events.ERROR) widget.bind(events.ERROR, error => {
+                if (!isCurrent()) return;
+                SC_WIDGET_LOADING = false;
+                WANT_PLAY = false;
+                setWidgetPlaybackState(false);
+                console.warn('[SCWave] SoundCloud widget error:', error);
+                toast('SoundCloud не смог загрузить этот трек.', true);
+            });
+        }
+
         function showOfficialWidget(track, token, reason) {
             if (!track || token !== LOAD_TOKEN) return;
             clearHlsPlayback();
-
             if (!AUDIO_EL) bindAudioEvents();
             if (AUDIO_EL) {
                 AUDIO_EL.pause();
@@ -3007,8 +3120,34 @@
                 return;
             }
 
+            SC_WIDGET_ACTIVE = true;
+            SC_WIDGET_TOKEN = token;
+            SC_WIDGET_TRACK = track;
+            SC_WIDGET_TRACK_ID = String(track.id);
+            SC_WIDGET_POSITION = 0;
+            SC_WIDGET_LOADING = true;
+            WANT_PLAY = true;
+            PLAYING = false;
+            STARTED = false;
+            $('#bPlay').innerHTML = ic('play');
+            document.body.classList.remove('playing');
+            setVizCapture(false);
+            $('#player').classList.add('sc-widget-active');
+            syncMedia();
+
+            // Reuse the same SoundCloud iframe/API instance after the first track.
+            if (SC_WIDGET_FRAME && SC_WIDGET) {
+                if (SC_WIDGET_READY) loadTrackInSoundCloudWidget(track, token);
+                return;
+            }
+            if (SC_WIDGET_FRAME) {
+                // Initial startup is still in progress. READY will pick up the
+                // latest SC_WIDGET_TRACK, even after several fast Next presses.
+                return;
+            }
+
             const iframe = document.createElement('iframe');
-            iframe.id = 'scWidget-' + token;
+            iframe.id = 'scWidget';
             iframe.title = 'SoundCloud audio';
             iframe.allow = 'autoplay; encrypted-media; picture-in-picture';
             iframe.setAttribute('scrolling', 'no');
@@ -3037,99 +3176,25 @@
             wrap.replaceChildren(iframe);
             wrap.hidden = false;
             SC_WIDGET_FRAME = iframe;
-            SC_WIDGET_TRACK_ID = String(track.id);
-            SC_WIDGET_ACTIVE = true;
+            SC_WIDGET_INITIAL_TRACK_ID = String(track.id);
             SC_WIDGET_READY = false;
-            SC_WIDGET = null;
-            SC_WIDGET_POSITION = 0;
-            WANT_PLAY = true;
-            PLAYING = false;
-            STARTED = false;
-            $('#bPlay').innerHTML = ic('play');
-            document.body.classList.remove('playing');
-            setVizCapture(false);
-            $('#player').classList.add('sc-widget-active');
-            syncMedia();
 
-            const isCurrent = widget => token === LOAD_TOKEN &&
-                SC_WIDGET_ACTIVE && SC_WIDGET === widget &&
-                SC_WIDGET_FRAME === iframe &&
-                SC_WIDGET_TRACK_ID === String(track.id);
-
-            // The iframe is hidden, but its API remains alive. The unique frame
-            // and LOAD_TOKEN isolate late READY/PLAY/FINISH messages from skipped tracks.
-            iframe.src = 'https://w.soundcloud.com/player/?' + params.toString();
+            // The API is preloaded on app init. Bind listeners before setting src
+            // so the first READY/PLAY messages cannot be missed on fast networks.
             ensureSoundCloudWidgetApi().then(SC => {
-                if (token !== LOAD_TOKEN || SC_WIDGET_FRAME !== iframe ||
-                    SC_WIDGET_TRACK_ID !== String(track.id)) return;
-
-                const widget = SC.Widget(iframe);
-                SC_WIDGET = widget;
-                const events = SC.Widget.Events || {};
-
-                if (events.PLAY) widget.bind(events.PLAY, () => {
-                    if (!isCurrent(widget)) return;
-                    setWidgetPlaybackState(true);
-                    try {
-                        widget.getDuration(ms => {
-                            if (!isCurrent(widget) || !Number.isFinite(ms) || ms <= 0) return;
-                            track.dur = ms;
-                            $('#tTot').textContent = fmtTime(ms / 1000);
-                            syncMedia();
-                        });
-                    } catch (e) {}
-                });
-
-                if (events.PAUSE) widget.bind(events.PAUSE, () => {
-                    if (isCurrent(widget)) setWidgetPlaybackState(false);
-                });
-
-                if (events.FINISH) widget.bind(events.FINISH, () => {
-                    if (!isCurrent(widget)) return;
-                    setWidgetPlaybackState(false);
-                    nextTrack();
-                });
-
-                if (events.PLAY_PROGRESS) widget.bind(events.PLAY_PROGRESS, data => {
-                    if (!isCurrent(widget) || !data) return;
-                    SC_WIDGET_POSITION = Math.max(0, Number(data.currentPosition) || 0) / 1000;
-                    $('#tCur').textContent = fmtTime(SC_WIDGET_POSITION);
-                    setAudioAnchor(SC_WIDGET_POSITION);
-                    if (LYRICS_OPEN) syncLyricsNow(false);
-                });
-
-                if (events.READY) widget.bind(events.READY, () => {
-                    if (!isCurrent(widget)) return;
-                    SC_WIDGET_READY = true;
-                    try {
-                        widget.setVolume(Math.max(0, Math.min(100, Number(PREFS.volume) || 0)));
-                    } catch (e) {}
-                    try {
-                        widget.getDuration(ms => {
-                            if (!isCurrent(widget) || !Number.isFinite(ms) || ms <= 0) return;
-                            track.dur = ms;
-                            $('#tTot').textContent = fmtTime(ms / 1000);
-                            syncMedia();
-                        });
-                    } catch (e) {}
-                    if (WANT_PLAY) {
-                        try { widget.play(); }
-                        catch (error) { console.warn('[SCWave] hidden widget autoplay failed:', error); }
-                    }
-                });
-
-                if (events.ERROR) widget.bind(events.ERROR, error => {
-                    if (!isCurrent(widget)) return;
-                    WANT_PLAY = false;
-                    setWidgetPlaybackState(false);
-                    console.warn('[SCWave] SoundCloud widget error:', error);
-                    toast('SoundCloud не смог загрузить этот трек через встроенный плеер.', true);
-                });
+                if (SC_WIDGET_FRAME !== iframe) return;
+                if (!SC_WIDGET) {
+                    const widget = SC.Widget(iframe);
+                    SC_WIDGET = widget;
+                    bindSoundCloudWidget(widget, iframe);
+                }
+                iframe.src = 'https://w.soundcloud.com/player/?' + params.toString();
             }).catch(error => {
-                if (token !== LOAD_TOKEN || SC_WIDGET_FRAME !== iframe) return;
+                if (SC_WIDGET_FRAME !== iframe) return;
                 WANT_PLAY = false;
+                SC_WIDGET_LOADING = false;
                 console.warn('[SCWave] SoundCloud Widget API unavailable:', error);
-                toast('Не удалось подключить SoundCloud Player API. Проверь интернет и нажми Play ещё раз.', true);
+                toast('Не удалось подключить SoundCloud Player API. Проверь интернет.', true);
             });
 
             if (reason === 'drm-protected' || reason === 'encrypted-hls') {
@@ -3416,7 +3481,6 @@
             updateNow();
             showPlayer();
 
-            clearOfficialWidget();
             clearHlsPlayback();
             if (AUDIO_EL) {
                 AUDIO_EL.pause();
@@ -4612,10 +4676,10 @@
                         }
                     } else {
                         WANT_PLAY = true;
-                        if (SC_WIDGET) {
+                        if (SC_WIDGET && SC_WIDGET_READY) {
                             try { SC_WIDGET.play(); } catch (error) { console.warn('[SCWave] widget play failed:', error); }
                         } else {
-                            toast('SoundCloud подготавливает трек. Нажми Play ещё раз через секунду.');
+                            toast('SoundCloud подготавливает трек. Автозапуск продолжится после загрузки.');
                         }
                     }
                     return;
