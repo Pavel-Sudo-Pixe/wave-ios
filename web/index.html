@@ -2079,6 +2079,7 @@
         let HLS_INSTANCE = null;
         let HLS_TRACK_ID = null;
         let hlsLibraryPromise = null;
+        let LIKED_TRACKS_PROMISE = null;
 
         function ensureHlsLibrary() {
             if (window.Hls) return Promise.resolve(window.Hls);
@@ -2342,6 +2343,64 @@
         async function scLikes(uid) {
             const res = await scReq('GET', `/users/${uid}/track_likes`, { limit: 200 });
             return res.collection || [];
+        }
+
+        function makeQuickWaveQueue(likedTracks) {
+            const tracks = (Array.isArray(likedTracks) ? likedTracks : [])
+                .filter(track => track && track.id && track.access !== 'blocked' &&
+                    track.streamable !== false &&
+                    (!track.embeddable_by || track.embeddable_by === 'all'))
+                .map(track => ({
+                    id: track.id,
+                    title: track.title || '',
+                    artist: (track.user && track.user.username) || '',
+                    url: track.permalink_url || track.url || '',
+                    art: track.artwork_url || (track.user && track.user.avatar_url) || '',
+                    dur: track.duration || 0
+                }));
+            tracks.sort(() => Math.random() - .5);
+            return tracks.slice(0, 30);
+        }
+
+        function getLikedTracksFast() {
+            if (LIKED_TRACKS_PROMISE) return LIKED_TRACKS_PROMISE;
+            LIKED_TRACKS_PROMISE = (async () => {
+                await ensureClientId();
+                const user = await scMe();
+                const items = await scLikes(user.id);
+                return items.filter(item => item && item.track).map(item => item.track);
+            })().catch(error => {
+                LIKED_TRACKS_PROMISE = null;
+                throw error;
+            });
+            return LIKED_TRACKS_PROMISE;
+        }
+
+        function prewarmSoundCloudPlayer(track) {
+            if (!track || !track.id || SC_WIDGET_FRAME || SC_WIDGET_ACTIVE) return;
+            const token = ++LOAD_TOKEN;
+            showOfficialWidget(track, token, 'prewarm');
+        }
+
+        async function prepareWaveCache() {
+            const cachedTrack = QUEUE[0] || store.get('waveWarmTrack', null);
+            if (cachedTrack) prewarmSoundCloudPlayer(cachedTrack);
+
+            const likedTracks = await getLikedTracksFast();
+            if (!QUEUE.length) {
+                const quickQueue = makeQuickWaveQueue(likedTracks);
+                if (quickQueue.length) {
+                    QUEUE = quickQueue;
+                    IDX = -1;
+                    store.set('waveQueue', QUEUE);
+                    store.set('waveWarmTrack', QUEUE[0]);
+                }
+            }
+
+            if (!SC_WIDGET_FRAME && QUEUE.length) {
+                prewarmSoundCloudPlayer(QUEUE[0]);
+            }
+            return likedTracks;
         }
 
         async function scRelated(trackId) {
@@ -3592,10 +3651,7 @@
                     throw new Error('Сначала подключи профиль SoundCloud');
                 }
 
-                await ensureClientId();
-                const me = await scMe();
-                const scLikesRaw = await scLikes(me.id);
-                const likedTracks = scLikesRaw.filter(x => x && x.track).map(x => x.track);
+                const likedTracks = await getLikedTracksFast();
                 if (!likedTracks.length) {
                     if (playbackStarted) return;
                     throw new Error('Лайков пока нет: полайкай несколько треков');
@@ -3608,21 +3664,9 @@
                 // On a first launch, start a playable liked track as soon as the
                 // likes response arrives. Recommendations are fetched afterwards.
                 if (!playbackStarted) {
-                    const quickQueue = likedTracks
-                        .filter(t => t && t.id && t.access !== 'blocked' &&
-                            t.streamable !== false &&
-                            (!t.embeddable_by || t.embeddable_by === 'all'))
-                        .map(t => ({
-                            id: t.id,
-                            title: t.title || '',
-                            artist: (t.user && t.user.username) || '',
-                            url: t.permalink_url || t.url || '',
-                            art: t.artwork_url || (t.user && t.user.avatar_url) || '',
-                            dur: t.duration || 0
-                        }));
+                    const quickQueue = makeQuickWaveQueue(likedTracks);
                     if (quickQueue.length) {
-                        quickQueue.sort(() => Math.random() - .5);
-                        QUEUE = quickQueue.slice(0, 30);
+                        QUEUE = quickQueue;
                         IDX = 0;
                         LYRICS_FETCHED_ID = null;
                         updateQueue();
@@ -3733,8 +3777,13 @@
                 if (me.kind !== 'user') throw new Error('Это не ссылка на профиль');
                 CFG.name = me.username || '';
                 store.set('cfg', CFG);
+                LIKED_TRACKS_PROMISE = Promise.resolve(
+                    scLikes(me.id).then(items => items.filter(item => item && item.track).map(item => item.track))
+                ).then(async promise => promise);
                 updateHero();
                 updateAccountUI();
+                prepareWaveCache().catch(error =>
+                    console.warn('[SCWave] initial wave prewarm failed:', error));
                 toast('Профиль подключён: ' + CFG.name);
             } catch (e) {
                 toast('Ошибка: ' + e.message, true);
@@ -4940,15 +4989,15 @@
             applyPrefs();
             updateHero();
             bindEvents();
-            const warmTrack = QUEUE[0] || store.get('waveWarmTrack', null);
-            ensureSoundCloudWidgetApi().then(() => {
-                if (warmTrack && warmTrack.id && !SC_WIDGET_FRAME) {
-                    const warmToken = ++LOAD_TOKEN;
-                    showOfficialWidget(warmTrack, warmToken, 'prewarm');
-                }
-            }).catch(error =>
+            ensureSoundCloudWidgetApi().catch(error =>
                 console.warn('[SCWave] SoundCloud Widget API preload failed:', error));
             updateAccountUI();
+            if (CFG.token || CFG.user) {
+                prepareWaveCache().catch(error =>
+                    console.warn('[SCWave] background wave prewarm failed:', error));
+            } else {
+                prewarmSoundCloudPlayer(QUEUE[0] || store.get('waveWarmTrack', null));
+            }
             // Resolve the public client_id in the background so the first tap
             // never waits on it. Failures are reported when the user acts.
             if (!CFG.client_id) ensureClientId().catch(() => {});
