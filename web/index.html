@@ -3765,10 +3765,16 @@
             if (IDX < 0 || !QUEUE[IDX]) return;
             if (!AUDIO_EL) bindAudioEvents();
 
-            const wasPriming = PRIMING;
-            PRIMING = false;
             const track = QUEUE[IDX];
             const trackId = String(track.id);
+            const upcomingPreflight = STREAM_PREFLIGHTS.get(trackId);
+            if (!PRIMING && !PLAYING && upcomingPreflight &&
+                !upcomingPreflight.promise && upcomingPreflight.kind === 'hls' &&
+                !HLS_FAILED_IDS.has(trackId)) {
+                primeSilentAudioElementForGesture();
+            }
+            const wasPriming = PRIMING;
+            PRIMING = false;
             STARTED = false;
             updateNow();
             showPlayer();
