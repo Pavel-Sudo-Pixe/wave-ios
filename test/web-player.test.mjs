@@ -84,3 +84,22 @@ test("the first Play gesture starts the prewarmed player before awaiting profile
   const build = html.slice(buildStart, buildEnd);
   assert.ok(build.indexOf("SC_WIDGET_TRACK") < build.indexOf("getLikedTracksFast()"));
 });
+
+test("widget starts playback only after load callback for a new track", () => {
+  const start = html.indexOf("function loadTrackInSoundCloudWidget(");
+  const end = html.indexOf("function bindSoundCloudWidget(", start);
+  const body = html.slice(start, end);
+  assert.match(body, /SC_WIDGET\.load\(trackUrl, widgetOptionsForTrack\(\), \(\) =>/);
+  assert.ok(body.indexOf("SC_WIDGET.load(") < body.indexOf("SC_WIDGET.play();"));
+  assert.match(body, /if \(!isLatestLoad\(\)\) return/);
+  assert.match(body, /SC_WIDGET_LOADED_TRACK_ID = trackId/);
+});
+
+test("same prewarmed track is played without reloading the iframe", () => {
+  const start = html.indexOf("function showOfficialWidget(");
+  const end = html.indexOf("function showStreamFailure(", start);
+  const body = html.slice(start, end);
+  assert.match(body, /const sameLoadedTrack = SC_WIDGET_READY/);
+  assert.match(body, /if \(sameLoadedTrack\)[\s\S]*?SC_WIDGET\.play\(\)/);
+  assert.match(body, /bindSoundCloudWidget\(widget, iframe\)[\s\S]*?iframe\.src =/);
+});
