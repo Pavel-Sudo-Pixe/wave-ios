@@ -3072,6 +3072,20 @@
                             entry.kind = 'unknown';
                         }
                     }
+
+                    const formats = Array.isArray(entry.info && entry.info.formats)
+                        ? entry.info.formats : [];
+                    const hasProgressive = formats.some(value =>
+                        String(value).startsWith('progressive/'));
+                    const requiresOfficialFallback = entry.kind === 'widget' ||
+                        (entry.kind === 'hls' && !hasProgressive);
+                    if (requiresOfficialFallback && IDX < 0 && !WANT_PLAY &&
+                        QUEUE.some(queued => String(queued.id) === id)) {
+                        // Start loading the invisible official fallback as soon
+                        // as this track is classified, without waiting for the
+                        // remaining queue preflights to finish.
+                        prewarmSoundCloudPlayer(track);
+                    }
                     return entry;
                 })
                 .catch(error => {
