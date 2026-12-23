@@ -2403,7 +2403,12 @@
                     : await preflightQueuePlayback(QUEUE);
                 const protectedTrack = QUEUE.slice(Math.max(0, IDX + 1)).find(track => {
                     const info = STREAM_PREFLIGHTS.get(String(track.id));
-                    return info && info.kind === 'widget';
+                    if (!info) return false;
+                    const formats = Array.isArray(info.info && info.info.formats)
+                        ? info.info.formats : [];
+                    const hasProgressive = formats.some(value =>
+                        String(value).startsWith('progressive/'));
+                    return info.kind === 'widget' || (info.kind === 'hls' && !hasProgressive);
                 });
                 if (IDX < 0 && !WANT_PLAY && protectedTrack) {
                     prewarmSoundCloudPlayer(protectedTrack);
@@ -3576,8 +3581,9 @@
                     playCurrent();
                     return;
                 }
-                if (status >= 500) {
-                    showOfficialWidget(track, token, 'hls-upstream-error');
+                if (hlsOnly || status >= 500) {
+                    showOfficialWidget(track, token,
+                        status >= 500 ? 'hls-upstream-error' : 'hls-unavailable');
                     return;
                 }
                 const detail = responseInfo.message || responseInfo.error ||
