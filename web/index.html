@@ -14,7 +14,6 @@
     <link rel="dns-prefetch" href="//w.soundcloud.com">
     <link rel="preconnect" href="https://w.soundcloud.com" crossorigin>
     <link rel="preload" as="script" href="https://w.soundcloud.com/player/api.js">
-    <script src="https://w.soundcloud.com/player/api.js" async></script>
     <link rel="dns-prefetch" href="//api-v2.soundcloud.com">
     <link rel="preconnect" href="https://api-v2.soundcloud.com" crossorigin>
     <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
@@ -3069,11 +3068,12 @@
             const trackUrl = track.url || track.permalink_url ||
                 ('https://api.soundcloud.com/tracks/' + encodeURIComponent(track.id));
 
+            const alreadyLoaded = SC_WIDGET_LOADED_TRACK_ID === trackId && !SC_WIDGET_LOADING;
             SC_WIDGET_TOKEN = token;
             SC_WIDGET_TRACK = track;
             SC_WIDGET_TRACK_ID = trackId;
             SC_WIDGET_POSITION = 0;
-            SC_WIDGET_LOADING = true;
+            SC_WIDGET_LOADING = !alreadyLoaded;
             WANT_PLAY = true;
             PLAYING = false;
             STARTED = false;
@@ -3090,7 +3090,7 @@
                 String(QUEUE[IDX] && QUEUE[IDX].id) === trackId;
 
             try {
-                if (SC_WIDGET_LOADED_TRACK_ID === trackId && !SC_WIDGET_LOADING) {
+                if (alreadyLoaded) {
                     SC_WIDGET.play();
                     return true;
                 }
@@ -3566,7 +3566,7 @@
                 $('#player').classList.add('sc-widget-active');
                 document.body.classList.remove('playing');
                 $('#bPlay').innerHTML = ic('play');
-                if (SC_WIDGET && SC_WIDGET_READY) {
+                if (SC_WIDGET && SC_WIDGET_READY && !SC_WIDGET_LOADING) {
                     try { SC_WIDGET.play(); }
                     catch (error) { console.warn('[SCWave] gesture play failed:', error); }
                 }
@@ -4878,7 +4878,7 @@
                         }
                     } else {
                         WANT_PLAY = true;
-                        if (SC_WIDGET && SC_WIDGET_READY) {
+                        if (SC_WIDGET && SC_WIDGET_READY && !SC_WIDGET_LOADING) {
                             try { SC_WIDGET.play(); } catch (error) { console.warn('[SCWave] widget play failed:', error); }
                         } else {
                             toast('SoundCloud подготавливает трек. Автозапуск продолжится после загрузки.');
