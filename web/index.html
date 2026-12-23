@@ -3453,10 +3453,18 @@
             if (SC_WIDGET_FRAME && SC_WIDGET) {
                 if (!prewarming && SC_WIDGET_READY) {
                     if (sameLoadedTrack) {
-                        // A preloaded item was created with auto_play=false.
-                        // Reload this same URL inside the existing iframe with
-                        // auto_play=true; mobile WebViews may reject play() alone.
-                        loadTrackInSoundCloudWidget(track, token, true);
+                        // This path is reached directly from the user's Play tap.
+                        // Start the already-prewarmed track synchronously so iOS
+                        // WebKit can associate playback with that user gesture.
+                        SC_WIDGET_LOADING = false;
+                        SC_WIDGET_PAUSED_BY_USER = false;
+                        startSoundCloudWidgetWatchdog(track, token);
+                        try {
+                            SC_WIDGET.play();
+                        } catch (error) {
+                            console.warn('[SCWave] synchronous widget play failed:', error);
+                            loadTrackInSoundCloudWidget(track, token, true);
+                        }
                     } else {
                         loadTrackInSoundCloudWidget(track, token);
                     }
