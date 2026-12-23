@@ -3777,9 +3777,12 @@
                 if (me.kind !== 'user') throw new Error('Это не ссылка на профиль');
                 CFG.name = me.username || '';
                 store.set('cfg', CFG);
-                LIKED_TRACKS_PROMISE = Promise.resolve(
-                    scLikes(me.id).then(items => items.filter(item => item && item.track).map(item => item.track))
-                ).then(async promise => promise);
+                LIKED_TRACKS_PROMISE = scLikes(me.id)
+                    .then(items => items.filter(item => item && item.track).map(item => item.track))
+                    .catch(error => {
+                        LIKED_TRACKS_PROMISE = null;
+                        throw error;
+                    });
                 updateHero();
                 updateAccountUI();
                 prepareWaveCache().catch(error =>
