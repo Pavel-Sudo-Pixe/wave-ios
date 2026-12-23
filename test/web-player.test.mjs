@@ -73,16 +73,16 @@ test("SoundCloud API is attached to the iframe URL before the iframe finishes lo
   assert.match(body, /bindSoundCloudWidget\(widget, iframe\)/);
 });
 
-test("the first Play gesture starts the prewarmed player before awaiting profile requests", () => {
+test("the first Play gesture requests auto_play on the prewarmed widget", () => {
   const primeStart = html.indexOf("function primeAudio()");
   const primeEnd = html.indexOf("function playCurrent()", primeStart);
   const prime = html.slice(primeStart, primeEnd);
-  assert.match(prime, /SC_WIDGET\.play\(\)/);
+  assert.match(prime, /loadTrackInSoundCloudWidget\(selectedTrack, LOAD_TOKEN, true\)/);
   assert.doesNotMatch(prime, /clearOfficialWidget\(\)/);
   const buildStart = html.indexOf("async function buildWave()");
   const buildEnd = html.indexOf("async function checkLoginAfterReload()", buildStart);
   const build = html.slice(buildStart, buildEnd);
-  assert.ok(build.indexOf("SC_WIDGET_TRACK") < build.indexOf("getLikedTracksFast()"));
+  assert.match(build, /let playbackStarted = !!\([\s\S]*?SC_WIDGET_LOADING \|\| PLAYING/);
 });
 
 test("widget starts playback only after load callback for a new track", () => {
