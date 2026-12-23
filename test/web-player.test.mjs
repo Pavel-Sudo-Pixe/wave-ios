@@ -52,7 +52,9 @@ test("wave playback starts before fetching recommendations", () => {
 test("last queue and hidden player are warmed before the first Play tap", () => {
   assert.match(html, /store\.get\('waveQueue', \[\]\)/);
   assert.match(html, /store\.set\('waveQueue', QUEUE\)/);
-  assert.match(html, /showOfficialWidget\(warmTrack, warmToken, 'prewarm'\)/);
+  assert.match(html, /prewarmSoundCloudPlayer\(QUEUE\[0\]\)/);
+  assert.match(html, /function prepareWaveCache\(\)[\s\S]*?getLikedTracksFast\(\)/);
+  assert.match(html, /if \(CFG\.token \|\| CFG\.user\)[\s\S]*?prepareWaveCache\(\)/);
   assert.match(html, /auto_play: prewarming \? 'false' : 'true'/);
   assert.match(html, /SC_WIDGET_LOADED_TRACK_ID === trackId/);
 });
