@@ -2991,6 +2991,8 @@
                     playCurrent();
                     return;
                 }
+                AUDIO_EL.dataset.activeSrc = '';
+                AUDIO_EL.dataset.streamMode = 'failed';
                 showStreamFailure(track, code);
             });
         }
@@ -3786,8 +3788,12 @@
 
             const track = QUEUE[IDX];
             const trackId = String(track.id);
+            if (SC_WIDGET_ACTIVE && PLAYING && SC_WIDGET_TRACK_ID === trackId) return;
+            if (!SC_WIDGET_ACTIVE && PLAYING &&
+                AUDIO_EL.dataset.trackId === trackId && AUDIO_EL.src &&
+                !AUDIO_EL.paused && !AUDIO_EL.ended && !AUDIO_EL.error) return;
             const alreadyHasCurrentSource = AUDIO_EL.dataset.trackId === trackId &&
-                !!AUDIO_EL.src && !AUDIO_EL.ended &&
+                !!AUDIO_EL.src && !AUDIO_EL.ended && !AUDIO_EL.error &&
                 ['progressive', 'hls'].includes(AUDIO_EL.dataset.streamMode);
             const upcomingPreflight = STREAM_PREFLIGHTS.get(trackId);
             if (!PRIMING && !PLAYING && !alreadyHasCurrentSource && upcomingPreflight &&
@@ -3806,7 +3812,8 @@
             clearOfficialWidget();
 
             if (!wasPriming && AUDIO_EL.dataset.trackId === trackId &&
-                AUDIO_EL.src && !AUDIO_EL.ended && AUDIO_EL.dataset.streamMode !== 'failed') {
+                AUDIO_EL.src && !AUDIO_EL.ended && !AUDIO_EL.error &&
+                AUDIO_EL.dataset.streamMode !== 'failed') {
                 WANT_PLAY = true;
                 playAudioElement('resume', null, () => isCurrentAudioLoad(false));
                 return;
