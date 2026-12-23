@@ -1120,25 +1120,27 @@
                 }
 
         #scAudio { display: none; }
-        /* Keep the official player alive for audio, but never show its interface. */
+        /* The official player is kept off-screen only for DRM-only fallback tracks. */
         #scWidgetWrap {
-            position: relative;
-            display: block;
-            width: 100%;
-            height: 166px;
-            margin: .35rem 0;
-            overflow: hidden;
-            border-radius: .9rem;
-            background: #fff;
+            position: fixed !important;
+            left: 0 !important;
+            top: 0 !important;
+            width: 1px !important;
+            height: 1px !important;
+            overflow: hidden !important;
+            opacity: 0 !important;
+            pointer-events: none !important;
+            clip-path: inset(50%) !important;
+            contain: strict;
         }
         #scWidgetWrap[hidden] { display: none !important; }
         #scWidget {
             display: block;
-            width: 100%;
-            height: 166px;
+            width: 1px;
+            height: 1px;
             border: 0;
-            opacity: 1;
-            pointer-events: auto;
+            opacity: 0;
+            pointer-events: none;
         }
 
         #toast {
@@ -1856,7 +1858,7 @@
                     </div>
                     <a id="scLink" class="cb flat" href="#" target="_blank" title="Открыть в SoundCloud"></a>
                 </div>
-                <div id="scWidgetWrap" aria-label="Официальный плеер SoundCloud"></div>
+                <div id="scWidgetWrap" hidden aria-hidden="true"></div>
                 <div class="row">
                     <span class="time" id="tCur">0:00</span>
                     <input type="range" id="seek" min="0" max="1000" value="0">
@@ -2081,6 +2083,7 @@
         let HLS_TRACK_ID = null;
         let hlsLibraryPromise = null;
         let LIKED_TRACKS_PROMISE = null;
+        const STREAM_PREFLIGHTS = new Map();
 
         function ensureHlsLibrary() {
             if (window.Hls) return Promise.resolve(window.Hls);
@@ -2400,6 +2403,10 @@
 
             if (!SC_WIDGET_FRAME && QUEUE.length) {
                 prewarmSoundCloudPlayer(QUEUE[0]);
+            }
+            if (QUEUE.length) {
+                preflightQueuePlayback(QUEUE).catch(error =>
+                    console.warn('[SCWave] playback preflight queue failed:', error));
             }
             return likedTracks;
         }
@@ -2873,14 +2880,25 @@
             syncMedia();
         }
 
+        function isCurrentAudioLoad(requireCurrentSrc = false) {
+            if (!AUDIO_EL || Number(AUDIO_EL.dataset.loadToken || 0) !== LOAD_TOKEN) return false;
+            const expected = AUDIO_EL.dataset.activeSrc || '';
+            const actual = AUDIO_EL.currentSrc || AUDIO_EL.src || '';
+            if (!expected || !actual) {
+                return !requireCurrentSrc || AUDIO_EL.dataset.streamMode === 'hls';
+            }
+            return actual === expected;
+        }
+
         function bindAudioEvents() {
             AUDIO_EL = $('#scAudio');
             AUDIO_EL.volume = Math.max(0, Math.min(1, PREFS.volume / 100));
 
             AUDIO_EL.addEventListener('playing', () => {
-                if (PRIMING) return;
+                if (PRIMING || !isCurrentAudioLoad(true) || AUDIO_EL.paused) return;
                 STARTED = true;
                 PLAYING = true;
+                WANT_PLAY = true;
                 document.body.classList.add('playing');
                 $('#bPlay').innerHTML = ic('pause');
                 setVizCapture(true);
@@ -2892,7 +2910,7 @@
             });
 
             AUDIO_EL.addEventListener('pause', () => {
-                if (SC_WIDGET_ACTIVE) return;
+                if (PRIMING || !isCurrentAudioLoad(false) || !AUDIO_EL.paused || SC_WIDGET_ACTIVE) return;
                 PLAYING = false;
                 document.body.classList.remove('playing');
                 $('#bPlay').innerHTML = ic('play');
@@ -2902,30 +2920,31 @@
             });
 
             AUDIO_EL.addEventListener('ended', () => {
-                // The silent unlock clip ends after 0.1 s; that must not skip tracks.
                 if (PRIMING) { PRIMING = false; return; }
+                if (!isCurrentAudioLoad(true) || !AUDIO_EL.ended || !WANT_PLAY) return;
                 PLAYING = false;
+                WANT_PLAY = false;
                 nextTrack();
             });
 
             AUDIO_EL.addEventListener('loadedmetadata', () => {
-                if (PRIMING) return;
-                const t = QUEUE[IDX];
+                if (PRIMING || !isCurrentAudioLoad(true)) return;
+                const track = QUEUE[IDX];
                 const duration = AUDIO_EL.duration;
-                if (t && Number.isFinite(duration) && duration > 0) {
-                    t.dur = duration * 1000;
+                if (track && Number.isFinite(duration) && duration > 0) {
+                    track.dur = duration * 1000;
                     $('#tTot').textContent = fmtTime(duration);
                     syncMedia();
                 }
             });
 
             AUDIO_EL.addEventListener('timeupdate', () => {
-                if (SEEKING || PRIMING) return;
-                const t = QUEUE[IDX];
-                if (!t) return;
+                if (SEEKING || PRIMING || !isCurrentAudioLoad(true)) return;
+                const track = QUEUE[IDX];
+                if (!track) return;
                 const duration = Number.isFinite(AUDIO_EL.duration) && AUDIO_EL.duration > 0
                     ? AUDIO_EL.duration
-                    : (Number(t.dur) || 0) / 1000;
+                    : (Number(track.dur) || 0) / 1000;
                 const position = AUDIO_EL.currentTime || 0;
                 if (duration > 0) {
                     const pct = Math.max(0, Math.min(1000, position / duration * 1000));
@@ -2940,49 +2959,137 @@
             });
 
             AUDIO_EL.addEventListener('error', () => {
-                if (PRIMING || !AUDIO_EL.src) return;
-                const token = Number(AUDIO_EL.dataset.loadToken || 0);
-                if (token !== LOAD_TOKEN) return;
+                if (PRIMING || !AUDIO_EL.src || !isCurrentAudioLoad(true)) return;
                 const code = AUDIO_EL.error ? AUDIO_EL.error.code : 0;
+                const track = QUEUE[IDX];
                 STARTED = false;
                 PLAYING = false;
+                WANT_PLAY = false;
                 $('#bPlay').innerHTML = ic('play');
                 document.body.classList.remove('playing');
                 setVizCapture(false);
                 syncMedia();
+
                 if (AUDIO_EL.dataset.streamMode === 'hls') {
-                    const failedTrackId = HLS_TRACK_ID || (QUEUE[IDX] && String(QUEUE[IDX].id));
-                    const isHlsOnly = failedTrackId && HLS_ONLY_IDS.has(String(failedTrackId));
+                    const failedTrackId = HLS_TRACK_ID || (track && String(track.id));
                     if (failedTrackId) HLS_FAILED_IDS.add(String(failedTrackId));
                     clearHlsPlayback();
-                    WANT_PLAY = false;
-                    AUDIO_EL.dataset.streamMode = 'progressive';
-                    if (isHlsOnly) {
-                        // Never fall back to progressive for a track whose metadata
-                        // explicitly advertises HLS only. That caused an endless
-                        // loop back to the misleading "no progressive stream" error.
-                        toast('SoundCloud не смог воспроизвести HLS-поток. Проверьте ошибку HLS-манифеста в журнале приложения.', true);
+                    AUDIO_EL.dataset.activeSrc = '';
+                    AUDIO_EL.dataset.streamMode = 'failed';
+                    if (failedTrackId && HLS_ONLY_IDS.has(String(failedTrackId))) {
+                        showStreamFailure(track, code);
                         return;
                     }
-                    WANT_PLAY = true;
-                    toast('HLS недоступен. Пробую обычный аудиопоток…');
+                    toast('HLS не воспроизвёлся. Повторяю через progressive-аудио…');
                     playCurrent();
-                    return;
-                }
-                const track = QUEUE[IDX];
-                if (track) {
-                    // Do not turn a failed progressive request into an HLS
-                    // manifest request: report the actual audio-path diagnosis.
-                    showStreamFailure(track, code);
                     return;
                 }
                 showStreamFailure(track, code);
             });
         }
 
-        function hlsURLForTrack(track) {
+                function hlsURLForTrack(track) {
             // Relative path on the Worker's own origin.
             return '/api/stream-hls/' + encodeURIComponent(track.id) + '?client_id=' + encodeURIComponent(CFG.client_id);
+        }
+
+        function classifyStreamPlayback(info) {
+            const formats = Array.isArray(info && info.formats) ? info.formats : [];
+            const hasProgressive = formats.some(value => String(value).startsWith('progressive/'));
+            const hasClearHls = !!(info && info.hls_available) ||
+                formats.some(value => String(value).startsWith('hls/'));
+            const hasEncryptedHls = !!(info && info.encrypted_hls_available) ||
+                formats.some(value => /encrypted-hls/i.test(String(value)));
+            if (info && (info.code === 'drm_protected_stream' || info.drm_protected ||
+                (hasEncryptedHls && !hasProgressive && !hasClearHls))) return 'widget';
+            if (hasClearHls && (info.playback === 'hls' || !hasProgressive ||
+                info.progressive_error || info.error)) return 'hls';
+            if (hasProgressive && !info.error &&
+                (!Number(info.status) || Number(info.status) < 400) &&
+                (!Number(info.upstream_status) || Number(info.upstream_status) < 400)) return 'progressive';
+            if (Number(info && (info.upstream_status || info.status)) >= 500) return 'widget';
+            return 'unknown';
+        }
+
+        function preflightTrackPlayback(track) {
+            if (!track || !track.id || !CFG.client_id) return Promise.resolve(null);
+            const id = String(track.id);
+            const existing = STREAM_PREFLIGHTS.get(id);
+            if (existing && existing.checkedAt && Date.now() - existing.checkedAt < 60000) {
+                return Promise.resolve(existing);
+            }
+            if (existing && existing.promise) return existing.promise;
+
+            const entry = { kind: 'checking', info: null, checkedAt: 0, promise: null };
+            entry.promise = fetch('/api/stream-status/' + encodeURIComponent(id) +
+                '?client_id=' + encodeURIComponent(CFG.client_id), { cache: 'no-store' })
+                .then(async response => {
+                    let info = {};
+                    try { info = await response.json(); } catch (error) {
+                        throw new Error('Invalid stream status response');
+                    }
+                    entry.info = info;
+                    entry.kind = classifyStreamPlayback(info);
+                    entry.checkedAt = Date.now();
+
+                    if (entry.kind === 'hls') {
+                        if (!isIOSNativeHlsHost()) {
+                            await ensureHlsLibrary().catch(error =>
+                                console.warn('[SCWave] HLS runtime prewarm failed:', error));
+                        }
+                        // Verify the manifest while the app is idle. A 503/415 is handled
+                        // before the user taps Play instead of stalling the first attempt.
+                        try {
+                            const manifestResponse = await fetch(hlsURLForTrack(track), { cache: 'no-store' });
+                            const manifestText = await manifestResponse.text();
+                            if (manifestResponse.status === 415) {
+                                let manifestInfo = {};
+                                try { manifestInfo = JSON.parse(manifestText); } catch (error) {}
+                                if (manifestInfo.drm_protected || manifestInfo.code === 'drm_protected_stream') {
+                                    entry.kind = 'widget';
+                                    entry.info = { ...info, ...manifestInfo, drm_protected: true };
+                                } else {
+                                    entry.kind = 'unknown';
+                                }
+                            } else if (!manifestResponse.ok || !manifestText.trimStart().startsWith('#EXTM3U')) {
+                                entry.kind = manifestResponse.status >= 500 ? 'widget' : 'unknown';
+                            }
+                        } catch (error) {
+                            console.warn('[SCWave] HLS preflight failed:', id, error);
+                            entry.kind = 'unknown';
+                        }
+                    }
+                    return entry;
+                })
+                .catch(error => {
+                    entry.kind = 'unknown';
+                    entry.info = { error: error && error.message ? error.message : 'preflight_failed' };
+                    entry.checkedAt = Date.now();
+                    console.warn('[SCWave] track preflight failed:', id, error);
+                    return entry;
+                })
+                .finally(() => { entry.promise = null; });
+            STREAM_PREFLIGHTS.set(id, entry);
+            return entry.promise;
+        }
+
+        async function preflightQueuePlayback(tracks) {
+            const candidates = (Array.isArray(tracks) ? tracks : []).slice(0, 6);
+            const results = await Promise.all(candidates.map(track => preflightTrackPlayback(track)));
+            if (IDX >= 0 || WANT_PLAY || !QUEUE.length) return results;
+
+            const rank = { progressive: 0, hls: 1, unknown: 2, widget: 3, checking: 2 };
+            const original = QUEUE.slice();
+            const order = new Map(results.filter(Boolean).map(result => [String(result.info && result.info.id ||
+                (candidates[results.indexOf(result)] && candidates[results.indexOf(result)].id)), rank[result.kind] ?? 2]));
+            QUEUE = original.map((track, index) => ({ track, index,
+                rank: order.has(String(track.id)) ? order.get(String(track.id)) : 2 }))
+                .sort((a, b) => a.rank - b.rank || a.index - b.index)
+                .map(item => item.track);
+            updateQueue();
+            store.set('waveQueue', QUEUE);
+            store.set('waveWarmTrack', QUEUE[0]);
+            return results;
         }
 
         function isIOSNativeHlsHost() {
@@ -3012,6 +3119,7 @@
             WANT_PLAY = false;
             PLAYING = false;
             SC_WIDGET_TOKEN = 0;
+            $('#player').classList.remove('sc-widget-active');
             document.body.classList.remove('playing');
             $('#bPlay').innerHTML = ic('play');
             setVizCapture(false);
@@ -3292,11 +3400,11 @@
             iframe.allow = 'autoplay; encrypted-media; picture-in-picture';
             iframe.setAttribute('scrolling', 'no');
             iframe.setAttribute('frameborder', '0');
-            iframe.style.width = '100%';
-            iframe.style.height = '166px';
+            iframe.style.width = '1px';
+            iframe.style.height = '1px';
             iframe.style.border = '0';
-            iframe.style.opacity = '1';
-            iframe.style.pointerEvents = 'auto';
+            iframe.style.opacity = '0';
+            iframe.style.pointerEvents = 'none';
 
             const params = new URLSearchParams({
                 url: trackUrl,
@@ -3352,24 +3460,28 @@
                 showOfficialWidget(track, diagnosisToken, 'client-id-unavailable');
                 return;
             }
-            fetch(statusURL).then(r => r.json()).then(info => {
+            fetch(statusURL, { cache: 'no-store' }).then(r => r.json()).then(info => {
                 if (diagnosisToken !== LOAD_TOKEN) return;
+                const kind = classifyStreamPlayback(info);
+                STREAM_PREFLIGHTS.set(String(track.id), {
+                    kind, info, checkedAt: Date.now(), promise: null
+                });
                 const formatsList = Array.isArray(info.formats) ? info.formats : [];
                 const hasProgressive = formatsList.some(value => String(value).startsWith('progressive/'));
                 const hasEncryptedHls = !!info.encrypted_hls_available ||
                     formatsList.some(value => /encrypted-hls/i.test(String(value)));
                 const hasClearHls = !!info.hls_available ||
                     formatsList.some(value => String(value).startsWith('hls/'));
-                if (info.code === 'drm_protected_stream' || info.drm_protected ||
+
+                if (kind === 'widget' || info.code === 'drm_protected_stream' || info.drm_protected ||
                     (hasEncryptedHls && !hasProgressive && !hasClearHls)) {
                     showOfficialWidget(track, diagnosisToken, 'drm-protected');
                     return;
                 }
-                // HLS is selected when progressive is absent or the Worker confirms it is unusable.
-                if (info.hls_available && hasClearHls && !HLS_FAILED_IDS.has(String(track.id)) &&
-                    (info.playback === 'hls' || !hasProgressive)) {
+                if (hasClearHls && !HLS_FAILED_IDS.has(String(track.id)) &&
+                    (kind === 'hls' || info.playback === 'hls' || !hasProgressive || info.progressive_error)) {
                     toast('Переключаюсь на незашифрованный HLS-поток SoundCloud…');
-                    startHlsFallback(track, diagnosisToken, code);
+                    startHlsFallback(track, diagnosisToken, code, !hasProgressive);
                     return;
                 }
                 if (Number(info.upstream_status) === 503 || Number(info.status) === 503) {
@@ -3381,15 +3493,17 @@
                 const upstream = info.upstream_status
                     ? ' (ответ SoundCloud HTTP ' + info.upstream_status + ')'
                     : (info.status ? ' (HTTP ' + info.status + ')' : '');
-                toast((info.message || info.error || 'SoundCloud не отдал аудиопоток.') +
+                WANT_PLAY = false;
+                toast((info.message || info.error || 'SoundCloud не отдал совместимый аудиопоток.') +
                     stage + upstream + formats, true);
             }).catch(error => {
-                console.warn('[SCWave] stream diagnosis failed; falling back to official SoundCloud player:', error);
-                if (diagnosisToken === LOAD_TOKEN) showOfficialWidget(track, diagnosisToken, 'diagnostic-failed');
+                if (diagnosisToken !== LOAD_TOKEN) return;
+                console.warn('[SCWave] stream diagnosis failed; using hidden official fallback:', error);
+                showOfficialWidget(track, diagnosisToken, 'diagnostic-failed');
             });
         }
 
-        async function startHlsFallback(track, token, code) {
+                async function startHlsFallback(track, token, code, hlsOnly = true) {
             if (!track || token !== LOAD_TOKEN) return;
             // Do not bounce endlessly between HLS and progressive when both
             // transports have already failed for this track.
@@ -3402,7 +3516,8 @@
                 return;
             }
             WANT_PLAY = true;
-            HLS_ONLY_IDS.add(String(track.id));
+            if (hlsOnly) HLS_ONLY_IDS.add(String(track.id));
+            else HLS_ONLY_IDS.delete(String(track.id));
             const source = hlsURLForTrack(track);
             AUDIO_EL.dataset.loadToken = String(token);
             AUDIO_EL.dataset.streamMode = 'hls';
@@ -3426,6 +3541,7 @@
             const hlsLibrary = isIOSNativeHlsHost()
                 ? null
                 : (window.Hls || await ensureHlsLibrary().catch(() => null));
+            if (token !== LOAD_TOKEN || !WANT_PLAY) return;
             if (hlsLibrary && hlsLibrary.isSupported()) {
                 clearHlsPlayback();
                 AUDIO_EL.pause();
@@ -3446,7 +3562,9 @@
                 });
                 HLS_INSTANCE = hls;
                 hls.on(hlsLibrary.Events.MEDIA_ATTACHED, () => {
-                    if (HLS_INSTANCE === hls) hls.loadSource(source);
+                    if (HLS_INSTANCE !== hls || token !== LOAD_TOKEN) return;
+                    AUDIO_EL.dataset.activeSrc = AUDIO_EL.currentSrc || AUDIO_EL.src || '';
+                    hls.loadSource(source);
                 });
                 hls.on(hlsLibrary.Events.MANIFEST_PARSED, () => {
                     if (HLS_INSTANCE === hls) tryPlayback();
@@ -3486,29 +3604,23 @@
                         return;
                     }
 
-                    // Some SoundCloud tracks expose only a progressive stream.
-                    // A 415 from our HLS route explicitly advertises that fallback;
-                    // switch formats automatically instead of leaving playback stopped.
-                    if (HLS_ONLY_IDS.has(String(track.id))) {
-                        HLS_FAILED_IDS.add(String(track.id));
-                        const statusText = status ? ' HTTP ' + status : '';
-                        const detail = manifestError && manifestError.message
-                            ? manifestError.message
-                            : (manifestError && manifestError.error
-                                ? manifestError.error
-                                : responseText);
-                        const detailText = detail ? ': ' + String(detail).replace(/\s+/g, ' ').slice(0, 180) : '';
-                        toast('SoundCloud не загрузил HLS-манифест' + statusText + detailText, true);
-                        return;
-                    }
-                    if ((status === 415 && manifestError && manifestError.fallback === 'progressive') ||
-                        (status >= 500 && status <= 599)) {
-                        HLS_FAILED_IDS.add(String(track.id));
-                        toast('HLS вернул ошибку' + (status ? ' HTTP ' + status : '') +
-                            '. Пробую обычный аудиопоток…');
+                    HLS_FAILED_IDS.add(String(track.id));
+                    if (!HLS_ONLY_IDS.has(String(track.id))) {
+                        toast('HLS не загрузился' + (status ? ' HTTP ' + status : '') +
+                            '. Переключаюсь на progressive-аудио…');
                         playCurrent();
                         return;
                     }
+                    const statusText = status ? ' HTTP ' + status : '';
+                    const detail = manifestError && manifestError.message
+                        ? manifestError.message
+                        : (manifestError && manifestError.error ? manifestError.error : responseText);
+                    const detailText = detail ? ': ' + String(detail).replace(/\s+/g, ' ').slice(0, 180) : '';
+                    if (manifestError && (manifestError.drm_protected || manifestError.code === 'drm_protected_stream')) {
+                        showOfficialWidget(track, token, 'drm-protected');
+                        return;
+                    }
+                    toast('Не удалось загрузить HLS-манифест' + statusText + detailText, true);
 
                     const statusText = status ? ' (HTTP ' + status + ')' : '';
                     const detailText = responseText ? ': ' + responseText : '';
@@ -3526,6 +3638,7 @@
                 AUDIO_EL.load();
                 HLS_TRACK_ID = String(track.id);
                 AUDIO_EL.src = source;
+                AUDIO_EL.dataset.activeSrc = AUDIO_EL.src;
                 AUDIO_EL.load();
                 tryPlayback();
                 toast('Подключён HLS-поток SoundCloud.');
@@ -3594,45 +3707,34 @@
 
         function primeAudio() {
             if (!AUDIO_EL) bindAudioEvents();
+            if (SC_WIDGET_ACTIVE) clearOfficialWidget();
 
-            // Start the prewarmed SoundCloud item from the actual tap. Reuse
-            // the iframe, but reload the same URL with auto_play=true; mobile
-            // WebViews can reject a bare widget.play() on an idle hidden frame.
-            if (SC_WIDGET_FRAME && SC_WIDGET_TRACK) {
-                if (IDX < 0) {
-                    if (!QUEUE.length) QUEUE = [SC_WIDGET_TRACK];
-                    const warmedIndex = QUEUE.findIndex(track =>
-                        String(track.id) === String(SC_WIDGET_TRACK.id));
-                    IDX = warmedIndex >= 0 ? warmedIndex : 0;
-                    updateQueue();
-                    store.set('waveQueue', QUEUE);
-                    store.set('waveWarmTrack', QUEUE[IDX]);
-                }
-                const selectedTrack = QUEUE[IDX] || SC_WIDGET_TRACK;
-                SC_WIDGET_ACTIVE = true;
-                SC_WIDGET_TOKEN = LOAD_TOKEN;
-                SC_WIDGET_LOADING = !SC_WIDGET_READY;
-                WANT_PLAY = true;
-                PLAYING = false;
-                STARTED = false;
-                SC_WIDGET_PAUSED_BY_USER = false;
-                $('#player').classList.add('sc-widget-active');
-                document.body.classList.remove('playing');
-                $('#bPlay').innerHTML = ic('play');
-                if (SC_WIDGET && SC_WIDGET_READY && !SC_WIDGET_LOADING) {
-                    loadTrackInSoundCloudWidget(selectedTrack, LOAD_TOKEN, true);
-                }
-                syncMedia();
+            // When the cached queue is ready, start the actual track inside this
+            // tap handler. No recommendation/API wait sits between the gesture and audio.play().
+            if (IDX < 0 && QUEUE.length) {
+                IDX = 0;
+                LYRICS_FETCHED_ID = null;
+                updateQueue();
+                store.set('waveQueue', QUEUE);
+                store.set('waveWarmTrack', QUEUE[IDX]);
+                playCurrent();
                 return;
             }
-
-            // Fallback unlock for browsers where the widget has not been
-            // created yet. This path is not used when a warmed widget exists.
             if (PLAYING) return;
-            clearHlsPlayback();
+
+            // First-ever launch may not have a track until profile likes load.
+            // Unlock this same HTMLAudioElement now so the later URL swap can play.
+            const token = ++LOAD_TOKEN;
+            WANT_PLAY = false;
             PRIMING = true;
+            clearHlsPlayback();
+            AUDIO_EL.dataset.loadToken = String(token);
+            AUDIO_EL.dataset.trackId = '';
+            AUDIO_EL.dataset.activeSrc = '';
+            AUDIO_EL.dataset.streamMode = 'priming';
             try {
                 AUDIO_EL.src = silentWavURL();
+                AUDIO_EL.dataset.activeSrc = AUDIO_EL.src;
                 const result = AUDIO_EL.play();
                 if (result && result.catch) result.catch(() => { PRIMING = false; });
             } catch (error) {
@@ -3645,26 +3747,77 @@
             if (IDX < 0 || !QUEUE[IDX]) return;
             if (!AUDIO_EL) bindAudioEvents();
 
+            const wasPriming = PRIMING;
+            PRIMING = false;
             const track = QUEUE[IDX];
-            const token = ++LOAD_TOKEN;
+            const trackId = String(track.id);
             STARTED = false;
-            PLAYING = false;
             updateNow();
             showPlayer();
 
-            clearHlsPlayback();
-            if (AUDIO_EL) {
-                AUDIO_EL.pause();
-                AUDIO_EL.removeAttribute('src');
-                AUDIO_EL.load();
-                AUDIO_EL.dataset.loadToken = String(token);
-                AUDIO_EL.dataset.streamMode = 'widget';
+            // The warmed official frame is not the normal playback engine.
+            // Keep it idle unless this track actually needs the protected fallback.
+            clearOfficialWidget();
+
+            if (!wasPriming && AUDIO_EL.dataset.trackId === trackId &&
+                AUDIO_EL.src && !AUDIO_EL.ended && AUDIO_EL.dataset.streamMode !== 'failed') {
+                WANT_PLAY = true;
+                playAudioElement('resume', null, () => isCurrentAudioLoad(false));
+                return;
             }
-            WANT_PLAY = true;
-            showOfficialWidget(track, token, 'app-player');
+
+            const token = ++LOAD_TOKEN;
+            WANT_PLAY = false;
+            PLAYING = false;
+            document.body.classList.remove('playing');
+            $('#bPlay').innerHTML = ic('play');
+            clearHlsPlayback();
+            AUDIO_EL.dataset.loadToken = String(token);
+            AUDIO_EL.dataset.trackId = trackId;
+            AUDIO_EL.dataset.activeSrc = '';
+            AUDIO_EL.dataset.streamMode = 'progressive';
+            AUDIO_EL.pause();
+            AUDIO_EL.removeAttribute('src');
+            AUDIO_EL.load();
+
+            const preflight = STREAM_PREFLIGHTS.get(trackId);
+            if (preflight && !preflight.promise && preflight.kind === 'widget') {
+                WANT_PLAY = true;
+                showOfficialWidget(track, token, 'drm-protected');
+                return;
+            }
+            if (preflight && !preflight.promise && preflight.kind === 'hls') {
+                WANT_PLAY = true;
+                startHlsFallback(track, token, 415, !(
+                    preflight.info && Array.isArray(preflight.info.formats) &&
+                    preflight.info.formats.some(value => String(value).startsWith('progressive/'))
+                ));
+                return;
+            }
+
+            try {
+                const source = streamURLForTrack(track);
+                AUDIO_EL.volume = Math.max(0, Math.min(1, PREFS.volume / 100));
+                AUDIO_EL.src = source;
+                AUDIO_EL.dataset.activeSrc = AUDIO_EL.src;
+                AUDIO_EL.load();
+                WANT_PLAY = true;
+                playAudioElement('progressive', null, () =>
+                    token === LOAD_TOKEN && isCurrentAudioLoad(true));
+            } catch (error) {
+                WANT_PLAY = false;
+                AUDIO_EL.dataset.activeSrc = '';
+                AUDIO_EL.dataset.streamMode = 'failed';
+                $('#bPlay').innerHTML = ic('play');
+                if (!CFG.client_id) {
+                    showOfficialWidget(track, token, 'client-id-unavailable');
+                } else {
+                    toast(error.message || 'Не удалось запустить аудио.', true);
+                }
+            }
         }
 
-        function nextTrack() {
+                function nextTrack() {
             stopLyricsLoop();
             LYRICS_FETCHED_ID = null;
             if (IDX + 1 < QUEUE.length) {
@@ -3725,8 +3878,11 @@
             $('#orb').classList.add('busy');
             $('#heroNote').textContent = 'Запускаю музыку…';
             let playbackStarted = !!(
-                SC_WIDGET_ACTIVE && SC_WIDGET_TRACK &&
-                WANT_PLAY && (SC_WIDGET_LOADING || PLAYING)
+                WANT_PLAY && (
+                    (SC_WIDGET_ACTIVE && (SC_WIDGET_LOADING || PLAYING)) ||
+                    (AUDIO_EL && Number(AUDIO_EL.dataset.loadToken || 0) === LOAD_TOKEN &&
+                        ['progressive', 'hls', 'widget'].includes(AUDIO_EL.dataset.streamMode))
+                )
             );
 
             try {
@@ -3776,6 +3932,8 @@
                         updateQueue();
                         store.set('waveQueue', QUEUE);
                         store.set('waveWarmTrack', QUEUE[0]);
+                        preflightQueuePlayback(QUEUE).catch(error =>
+                            console.warn('[SCWave] playback preflight queue failed:', error));
                         playCurrent();
                         playbackStarted = true;
                         $('#heroNote').textContent = 'Музыка запущена · собираю рекомендации…';
@@ -3838,6 +3996,8 @@
                     updateQueue();
                     store.set('waveQueue', QUEUE);
                     store.set('waveWarmTrack', QUEUE[0]);
+                    preflightQueuePlayback(QUEUE).catch(error =>
+                        console.warn('[SCWave] recommendation preflight failed:', error));
                     $('#heroNote').textContent = 'Готово: ' + QUEUE.length + ' треков';
                 } else if (playbackStarted) {
                     store.set('waveQueue', QUEUE);
@@ -4947,7 +5107,34 @@
                     }
                     return;
                 }
-                playCurrent();
+                if (SC_WIDGET_ACTIVE) {
+                    if (PLAYING) {
+                        WANT_PLAY = false;
+                        SC_WIDGET_PAUSED_BY_USER = true;
+                        if (SC_WIDGET) try { SC_WIDGET.pause(); } catch (error) {
+                            console.warn('[SCWave] widget pause failed:', error);
+                        }
+                    } else {
+                        WANT_PLAY = true;
+                        if (SC_WIDGET && SC_WIDGET_READY && !SC_WIDGET_LOADING) {
+                            if (SC_WIDGET_PAUSED_BY_USER) {
+                                SC_WIDGET_PAUSED_BY_USER = false;
+                                try { SC_WIDGET.play(); } catch (error) {
+                                    console.warn('[SCWave] widget resume failed:', error);
+                                }
+                            } else {
+                                loadTrackInSoundCloudWidget(QUEUE[IDX] || SC_WIDGET_TRACK, LOAD_TOKEN, true);
+                            }
+                        }
+                    }
+                    return;
+                }
+                if (PLAYING) {
+                    WANT_PLAY = false;
+                    if (AUDIO_EL) AUDIO_EL.pause();
+                } else {
+                    playCurrent();
+                }
             };
             $('#bNext').onclick = nextTrack;
             $('#bPrev').onclick = prevTrack;
@@ -5104,6 +5291,8 @@
             bindEvents();
             ensureSoundCloudWidgetApi().catch(error =>
                 console.warn('[SCWave] SoundCloud Widget API preload failed:', error));
+            if (!isIOSNativeHlsHost()) ensureHlsLibrary().catch(error =>
+                console.warn('[SCWave] HLS runtime preload failed:', error));
             updateAccountUI();
             if (CFG.token || CFG.user) {
                 prepareWaveCache().catch(error =>
