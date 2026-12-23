@@ -4,6 +4,7 @@ import { Script } from "node:vm";
 import test from "node:test";
 
 const html = await readFile(new URL("../web/index.html", import.meta.url), "utf8");
+const serviceWorker = await readFile(new URL("../web/sw.js", import.meta.url), "utf8");
 
 function sourceBetween(startMarker, endMarker) {
   const start = html.indexOf(startMarker);
@@ -75,8 +76,28 @@ test("cached queue Play starts the real track synchronously from the tap", () =>
   assert.match(prime, /if \(QUEUE\.length\)[\s\S]*?playCurrent\(\)/);
   assert.match(prime, /preflight\.kind === 'hls'[\s\S]*?primeSilentAudioElementForGesture\(\)/);
   const build = sourceBetween("async function buildWave()", "async function checkLoginAfterReload()");
-  assert.match(build, /let playbackStarted = !!\([\s\S]*?AUDIO_EL\.dataset\.streamMode/);
+  assert.match(build, /let playbackRequested = !!\([\s\S]*?AUDIO_EL\.dataset\.streamMode/);
+  assert.match(build, /waitForActualPlayback\(LOAD_TOKEN, 12000\)/);
+  assert.match(build, /const playbackStarted = PLAYING \|\| await playbackCheck \|\| PLAYING/);
+  assert.match(build, /Плейлист собран, но звук не запустился автоматически\. Нажми Play\./);
   assert.ok(build.indexOf("playCurrent();") < build.indexOf("Promise.all(seeds.map"));
+});
+
+test("wave status waits for real audio or widget playback instead of assuming a play request succeeded", () => {
+  const wait = sourceBetween("function waitForActualPlayback(", "function primeAudio()");
+  assert.match(wait, /else if \(PLAYING\) finish\(true\)/);
+  assert.match(wait, /setInterval\(check, 100\)/);
+
+  const build = sourceBetween("async function buildWave()", "async function checkLoginAfterReload()");
+  assert.match(build, /const playbackStarted = PLAYING \|\| await playbackCheck \|\| PLAYING/);
+  assert.match(build, /showPlayer\(\);[\s\S]*?Нажми Play/);
+  assert.doesNotMatch(build, /playbackStarted = true/);
+});
+
+test("navigation always refreshes the latest shell before falling back to cache", () => {
+  assert.match(serviceWorker, /const CACHE_NAME = "scwave-shell-v31"/);
+  assert.match(serviceWorker, /if \(request\.mode === "navigate"\)[\s\S]*?refreshRequest\(freshRequest, cache, "\.\/index\.html"\)[\s\S]*?cache\.match\("\.\/index\.html"\)/);
+  assert.match(serviceWorker, /cache: "reload"/);
 });
 
 test("stream URLs work while browser-side client_id is still loading", () => {
