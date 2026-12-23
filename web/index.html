@@ -2075,6 +2075,7 @@
         let SC_WIDGET_TOKEN = 0;
         let SC_WIDGET_TRACK = null;
         let SC_WIDGET_LOADING = false;
+        let SC_WIDGET_PAUSED_BY_USER = false;
         let SC_WIDGET_INITIAL_TRACK_ID = null;
         let SC_WIDGET_LOADED_TRACK_ID = null;
         let HLS_INSTANCE = null;
@@ -2436,8 +2437,13 @@
             if (cmd === 'play') {
                 if (SC_WIDGET_ACTIVE) {
                     WANT_PLAY = true;
-                    if (SC_WIDGET) {
-                        try { SC_WIDGET.play(); } catch (error) { console.warn('[SCWave] widget play failed:', error); }
+                    if (SC_WIDGET && SC_WIDGET_READY && !SC_WIDGET_LOADING) {
+                        if (SC_WIDGET_PAUSED_BY_USER) {
+                            SC_WIDGET_PAUSED_BY_USER = false;
+                            try { SC_WIDGET.play(); } catch (error) { console.warn('[SCWave] widget resume failed:', error); }
+                        } else {
+                            loadTrackInSoundCloudWidget(QUEUE[IDX] || SC_WIDGET_TRACK, LOAD_TOKEN, true);
+                        }
                     }
                     return;
                 }
@@ -2450,6 +2456,7 @@
             } else if (cmd === 'pause') {
                 WANT_PLAY = false;
                 if (SC_WIDGET_ACTIVE && SC_WIDGET) {
+                    SC_WIDGET_PAUSED_BY_USER = true;
                     try { SC_WIDGET.pause(); } catch (error) { console.warn('[SCWave] widget pause failed:', error); }
                 } else if (AUDIO_EL && PLAYING) AUDIO_EL.pause();
             } else if (cmd === 'next') nextTrack();
@@ -3068,8 +3075,10 @@
             const trackUrl = track.url || track.permalink_url ||
                 ('https://api.soundcloud.com/tracks/' + encodeURIComponent(track.id));
 
+            const trackChanged = SC_WIDGET_TRACK_ID !== trackId;
             const alreadyLoaded = SC_WIDGET_LOADED_TRACK_ID === trackId &&
                 !SC_WIDGET_LOADING && !forceReload;
+            if (trackChanged) SC_WIDGET_PAUSED_BY_USER = false;
             SC_WIDGET_TOKEN = token;
             SC_WIDGET_TRACK = track;
             SC_WIDGET_TRACK_ID = trackId;
@@ -3131,6 +3140,7 @@
             if (events.PLAY) widget.bind(events.PLAY, () => {
                 if (!isCurrent()) return;
                 SC_WIDGET_LOADING = false;
+                SC_WIDGET_PAUSED_BY_USER = false;
                 setWidgetPlaybackState(true);
                 const track = SC_WIDGET_TRACK;
                 const token = SC_WIDGET_TOKEN;
@@ -3148,6 +3158,7 @@
             if (events.PAUSE) widget.bind(events.PAUSE, () => {
                 // Ignore the old track's PAUSE event while load() replaces it.
                 if (!isCurrent() || SC_WIDGET_LOADING) return;
+                SC_WIDGET_PAUSED_BY_USER = true;
                 setWidgetPlaybackState(false);
             });
 
@@ -4886,13 +4897,19 @@
                 if (SC_WIDGET_ACTIVE) {
                     if (PLAYING) {
                         WANT_PLAY = false;
+                        SC_WIDGET_PAUSED_BY_USER = true;
                         if (SC_WIDGET) {
                             try { SC_WIDGET.pause(); } catch (error) { console.warn('[SCWave] widget pause failed:', error); }
                         }
                     } else {
                         WANT_PLAY = true;
                         if (SC_WIDGET && SC_WIDGET_READY && !SC_WIDGET_LOADING) {
-                            try { SC_WIDGET.play(); } catch (error) { console.warn('[SCWave] widget play failed:', error); }
+                            if (SC_WIDGET_PAUSED_BY_USER) {
+                                SC_WIDGET_PAUSED_BY_USER = false;
+                                try { SC_WIDGET.play(); } catch (error) { console.warn('[SCWave] widget resume failed:', error); }
+                            } else {
+                                loadTrackInSoundCloudWidget(QUEUE[IDX] || SC_WIDGET_TRACK, LOAD_TOKEN, true);
+                            }
                         } else {
                             toast('SoundCloud подготавливает трек. Автозапуск продолжится после загрузки.');
                         }
