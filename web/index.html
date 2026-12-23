@@ -2073,8 +2073,8 @@
 
             return hlsLibraryPromise;
         }
-        // Track ids whose native HLS source failed on iOS. Those tracks use the
-        // progressive stream on the next tap; otherwise iOS would retry HLS forever.
+        // Prevent transport retry loops. HLS_ONLY_IDS marks tracks without a
+        // progressive alternative; other HLS failures get one progressive retry.
         const HLS_FAILED_IDS = new Set();
         const HLS_ONLY_IDS = new Set();
         let WANT_PLAY = false;
@@ -2852,6 +2852,7 @@
                     toast('Не удалось воспроизвести HLS-поток SoundCloud. Попробуй следующий трек.', true);
                     return;
                 }
+                AUDIO_EL.dataset.streamMode = 'failed';
                 const track = QUEUE[IDX];
                 showStreamFailure(track, code);
             });
@@ -3039,9 +3040,8 @@
                         return;
                     }
 
-                    // Some SoundCloud tracks expose only a progressive stream.
-                    // A 415 from our HLS route explicitly advertises that fallback;
-                    // switch formats automatically instead of leaving playback stopped.
+                    // If the track has a progressive alternative, retry it once
+                    // after the HLS transport fails. HLS_FAILED_IDS prevents loops.
                     HLS_FAILED_IDS.add(String(track.id));
                     if (!HLS_ONLY_IDS.has(String(track.id))) {
                         toast('HLS недоступен' + (status ? ' HTTP ' + status : '') +
