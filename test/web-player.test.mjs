@@ -26,7 +26,7 @@ test("web player inline JavaScript parses", () => {
 test("SoundCloud Widget is a hidden full-size off-screen iframe like the Android APK", () => {
   assert.match(html, /id="scWidgetWrap" hidden aria-hidden="true"/);
   const playerStart = html.indexOf('<div id="player" hidden>');
-  const playerEnd = html.indexOf('\\n    </div>\\n\\n    <!-- Keep the prewarmed player', playerStart);
+  const playerEnd = html.indexOf('<!-- Keep the prewarmed player', playerStart);
   const widgetPosition = html.indexOf('<div id="scWidgetWrap"', playerStart);
   assert.ok(playerStart >= 0 && playerEnd > playerStart && widgetPosition > playerEnd,
     "the prewarmed iframe must be outside the initially hidden player panel");
