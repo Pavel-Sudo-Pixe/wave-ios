@@ -18,7 +18,7 @@ test("web player inline JavaScript parses", () => {
 test("SoundCloud widget stays hidden but is used as the playback engine", () => {
   assert.match(html, /id="scWidgetWrap" hidden aria-hidden="true"/);
   assert.match(html, /clip-path:\s*inset\(50%\)/);
-  assert.match(html, /auto_play:\s*'true'/);
+  assert.match(html, /auto_play:\s*prewarming \? 'false' : 'true'/);
   assert.match(html, /showOfficialWidget\(track, token, 'app-player'\)/);
   assert.match(html, /if \(SC_WIDGET_ACTIVE\)[\s\S]*?SC_WIDGET\.play\(\)/);
   assert.match(html, /SC_WIDGET_FRAME === iframe/);
@@ -33,5 +33,26 @@ test("track skips reuse the existing SoundCloud iframe and request autoplay", ()
   assert.match(html, /if \(!isCurrent\(\) \|\| SC_WIDGET_LOADING\) return/);
   assert.match(html, /SC_WIDGET_FRAME = iframe/);
   assert.match(html, /SC_WIDGET_FRAME = null/);
+  assert.match(html, /SC_WIDGET\.play\(\);\s*return true;/);
   assert.doesNotMatch(html, /previousFrame\.remove\(\)/);
+});
+
+test("wave playback starts before fetching recommendations", () => {
+  const buildStart = html.indexOf("async function buildWave()");
+  const buildEnd = html.indexOf("async function checkLoginAfterReload()", buildStart);
+  const build = html.slice(buildStart, buildEnd);
+  assert.ok(buildStart >= 0 && buildEnd > buildStart);
+  assert.ok(
+    build.indexOf("playCurrent();") < build.indexOf("Promise.all(seeds.map"),
+    "the first playable track must start before related-track lookups"
+  );
+  assert.match(build, /setTimeout\(\(\) => resolve\(\[\]\), 8000\)/);
+});
+
+test("last queue and hidden player are warmed before the first Play tap", () => {
+  assert.match(html, /store\.get\('waveQueue', \[\]\)/);
+  assert.match(html, /store\.set\('waveQueue', QUEUE\)/);
+  assert.match(html, /showOfficialWidget\(warmTrack, warmToken, 'prewarm'\)/);
+  assert.match(html, /auto_play: prewarming \? 'false' : 'true'/);
+  assert.match(html, /SC_WIDGET_LOADED_TRACK_ID === trackId/);
 });
