@@ -2080,6 +2080,18 @@
         let SC_WIDGET_INITIAL_TRACK_ID = null;
         let SC_WIDGET_INITIAL_AUTOPLAY = false;
         let SC_WIDGET_LOADED_TRACK_ID = null;
+        let SC_WIDGET_DIAG = {
+            api: false,
+            apiError: '',
+            iframeLoaded: false,
+            ready: false,
+            loadCalls: 0,
+            loadCallback: false,
+            playCalls: 0,
+            playEvent: false,
+            playException: '',
+            widgetError: ''
+        };
         let HLS_INSTANCE = null;
         let HLS_TRACK_ID = null;
         let hlsLibraryPromise = null;
@@ -2451,7 +2463,7 @@
                     if (SC_WIDGET && SC_WIDGET_READY && !SC_WIDGET_LOADING) {
                         if (SC_WIDGET_PAUSED_BY_USER) {
                             SC_WIDGET_PAUSED_BY_USER = false;
-                            try { SC_WIDGET.play(); } catch (error) { console.warn('[SCWave] widget resume failed:', error); }
+                            playSoundCloudWidget('widget-resume');
                         } else {
                             loadTrackInSoundCloudWidget(QUEUE[IDX] || SC_WIDGET_TRACK, LOAD_TOKEN, true);
                         }
@@ -3161,6 +3173,8 @@
 
         function ensureSoundCloudWidgetApi() {
             if (window.SC && typeof window.SC.Widget === 'function') {
+                SC_WIDGET_DIAG.api = true;
+                SC_WIDGET_DIAG.apiError = '';
                 return Promise.resolve(window.SC);
             }
             if (SC_WIDGET_API_PROMISE) return SC_WIDGET_API_PROMISE;
@@ -3169,16 +3183,58 @@
                 script.src = 'https://w.soundcloud.com/player/api.js';
                 script.async = true;
                 script.onload = () => {
-                    if (window.SC && typeof window.SC.Widget === 'function') resolve(window.SC);
-                    else reject(new Error('SoundCloud Widget API не инициализировался'));
+                    if (window.SC && typeof window.SC.Widget === 'function') {
+                        SC_WIDGET_DIAG.api = true;
+                        SC_WIDGET_DIAG.apiError = '';
+                        resolve(window.SC);
+                    } else {
+                        const error = new Error('SoundCloud Widget API не инициализировался');
+                        SC_WIDGET_DIAG.apiError = error.message;
+                        reject(error);
+                    }
                 };
-                script.onerror = () => reject(new Error('Не удалось загрузить SoundCloud Widget API'));
+                script.onerror = () => {
+                    const error = new Error('Не удалось загрузить SoundCloud Widget API');
+                    SC_WIDGET_DIAG.apiError = error.message;
+                    reject(error);
+                };
                 document.head.appendChild(script);
             }).catch(error => {
                 SC_WIDGET_API_PROMISE = null;
                 throw error;
             });
             return SC_WIDGET_API_PROMISE;
+        }
+
+        function playSoundCloudWidget(source) {
+            if (!SC_WIDGET) return false;
+            SC_WIDGET_DIAG.playCalls++;
+            try {
+                SC_WIDGET.play();
+                return true;
+            } catch (error) {
+                SC_WIDGET_DIAG.playException = String(error && error.message || error).slice(0, 100);
+                console.warn('[SCWave] Widget play command failed:', source, error);
+                return false;
+            }
+        }
+
+        function soundCloudWidgetDiagnostic() {
+            const d = SC_WIDGET_DIAG;
+            const parts = [
+                'API=' + (d.api ? 'OK' : (d.apiError ? 'ERROR' : 'NO')),
+                'iframe=' + (d.iframeLoaded ? 'loaded' : (SC_WIDGET_FRAME ? 'loading' : 'NO')),
+                'READY=' + (d.ready ? 'yes' : 'no'),
+                'load=' + d.loadCalls,
+                'callback=' + (d.loadCallback ? 'yes' : 'no'),
+                'playCmd=' + d.playCalls,
+                'PLAY=' + (d.playEvent ? 'yes' : 'no')
+            ];
+            const error = d.widgetError || d.playException || d.apiError;
+            if (error) parts.push('error=' + error);
+            const platform = window.SCWaveTelegram && window.SCWaveTelegram.platform;
+            if (platform) parts.push('platform=' + platform);
+            return parts.join('; ').slice(0, 260);
         }
 
         function setWidgetPlaybackState(playing) {
@@ -3228,11 +3284,19 @@
                     return;
                 }
 
+                const diagnostic = soundCloudWidgetDiagnostic();
+                console.warn('[SCWave] Widget playback watchdog expired:', {
+                    trackId: track && track.id,
+                    ready: SC_WIDGET_READY,
+                    retryCount: SC_WIDGET_RETRY_COUNT,
+                    diagnostic,
+                    state: { ...SC_WIDGET_DIAG }
+                });
                 SC_WIDGET_RETRY_COUNT = 0;
                 SC_WIDGET_LOADING = false;
                 WANT_PLAY = false;
                 setWidgetPlaybackState(false);
-                toast('Трек не запустился. Переключаю следующий…', true);
+                toast('Трек не запустился. ' + diagnostic, true);
                 if (IDX + 1 < QUEUE.length) nextTrack();
             }, 12000);
         }
@@ -3270,23 +3334,21 @@
             try {
                 if (alreadyLoaded) {
                     startSoundCloudWidgetWatchdog(track, token);
-                    SC_WIDGET.play();
+                    playSoundCloudWidget('already-loaded');
                     return true;
                 }
 
                 // Use the same Widget.load callback form as the Android APK.
                 // Keep a watchdog because iOS WebViews sometimes fail silently.
                 startSoundCloudWidgetWatchdog(track, token);
+                SC_WIDGET_DIAG.loadCalls++;
+                SC_WIDGET_DIAG.loadCallback = false;
                 SC_WIDGET.load(trackUrl, widgetOptionsForTrack(() => {
                     if (!isLatestLoad()) return;
+                    SC_WIDGET_DIAG.loadCallback = true;
                     SC_WIDGET_LOADED_TRACK_ID = trackId;
                     SC_WIDGET_LOADING = false;
-                    if (WANT_PLAY && !PLAYING) {
-                        try { SC_WIDGET.play(); }
-                        catch (error) {
-                            console.warn('[SCWave] play after widget load failed:', error);
-                        }
-                    }
+                    if (WANT_PLAY && !PLAYING) playSoundCloudWidget('load-callback');
                 }));
                 return true;
             } catch (error) {
@@ -3294,8 +3356,9 @@
                     SC_WIDGET_LOADING = false;
                     WANT_PLAY = false;
                 }
+                SC_WIDGET_DIAG.widgetError = String(error && error.message || error).slice(0, 100);
                 console.warn('[SCWave] SoundCloud widget load failed:', error);
-                toast('SoundCloud не смог загрузить трек. Попробуй ещё раз.', true);
+                toast('SoundCloud не смог загрузить трек: ' + SC_WIDGET_DIAG.widgetError, true);
                 return false;
             }
         }
@@ -3309,6 +3372,7 @@
 
             if (events.PLAY) widget.bind(events.PLAY, () => {
                 if (!isCurrent()) return;
+                SC_WIDGET_DIAG.playEvent = true;
                 clearTimeout(SC_WIDGET_WATCHDOG);
                 SC_WIDGET_RETRY_COUNT = 0;
                 SC_WIDGET_LOADING = false;
@@ -3351,6 +3415,7 @@
             if (events.READY) widget.bind(events.READY, () => {
                 if (SC_WIDGET !== widget || SC_WIDGET_FRAME !== iframe) return;
                 SC_WIDGET_READY = true;
+                SC_WIDGET_DIAG.ready = true;
                 SC_WIDGET_LOADED_TRACK_ID = String(SC_WIDGET_INITIAL_TRACK_ID || '');
                 try {
                     widget.setVolume(Math.max(0, Math.min(100, Number(PREFS.volume) || 0)));
@@ -3378,19 +3443,18 @@
                             loadTrackInSoundCloudWidget(pendingTrack, token, true);
                         } else {
                             SC_WIDGET_LOADING = false;
-                            try { widget.play(); }
-                            catch (error) { console.warn('[SCWave] initial widget play failed:', error); }
+                            playSoundCloudWidget('initial-ready-autoplay');
                         }
                     } else {
                         SC_WIDGET_LOADING = false;
-                        try { widget.play(); }
-                        catch (error) { console.warn('[SCWave] initial widget play failed:', error); }
+                        playSoundCloudWidget('initial-ready-pending');
                     }
                 }
             });
 
             if (events.ERROR) widget.bind(events.ERROR, error => {
                 if (!isCurrent()) return;
+                SC_WIDGET_DIAG.widgetError = String(error && (error.message || error.type) || error).slice(0, 100);
                 console.warn('[SCWave] SoundCloud widget error:', error);
                 if (SC_WIDGET_RETRY_COUNT < 1 && SC_WIDGET_TRACK) {
                     SC_WIDGET_RETRY_COUNT++;
@@ -3459,10 +3523,7 @@
                         SC_WIDGET_LOADING = false;
                         SC_WIDGET_PAUSED_BY_USER = false;
                         startSoundCloudWidgetWatchdog(track, token);
-                        try {
-                            SC_WIDGET.play();
-                        } catch (error) {
-                            console.warn('[SCWave] synchronous widget play failed:', error);
+                        if (!playSoundCloudWidget('prewarmed-user-gesture')) {
                             loadTrackInSoundCloudWidget(track, token, true);
                         }
                     } else {
@@ -3509,6 +3570,21 @@
             SC_WIDGET_INITIAL_TRACK_ID = String(track.id);
             SC_WIDGET_INITIAL_AUTOPLAY = !prewarming;
             SC_WIDGET_READY = false;
+            SC_WIDGET_DIAG = {
+                api: !!(window.SC && typeof window.SC.Widget === 'function'),
+                apiError: '',
+                iframeLoaded: false,
+                ready: false,
+                loadCalls: 0,
+                loadCallback: false,
+                playCalls: 0,
+                playEvent: false,
+                playException: '',
+                widgetError: ''
+            };
+            iframe.addEventListener('load', () => {
+                if (SC_WIDGET_FRAME === iframe) SC_WIDGET_DIAG.iframeLoaded = true;
+            });
 
             // Set the SoundCloud URL first so the Widget API can read its origin,
             // then synchronously attach listeners before the iframe finishes loading.
@@ -5185,9 +5261,7 @@
                         if (SC_WIDGET && SC_WIDGET_READY && !SC_WIDGET_LOADING) {
                             if (SC_WIDGET_PAUSED_BY_USER) {
                                 SC_WIDGET_PAUSED_BY_USER = false;
-                                try { SC_WIDGET.play(); } catch (error) {
-                                    console.warn('[SCWave] widget resume failed:', error);
-                                }
+                                playSoundCloudWidget('widget-resume');
                             } else {
                                 loadTrackInSoundCloudWidget(QUEUE[IDX] || SC_WIDGET_TRACK, LOAD_TOKEN, true);
                             }
