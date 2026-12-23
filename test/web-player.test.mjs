@@ -55,6 +55,7 @@ test("track capabilities are preflighted and cached before the user taps Play", 
   const preflight = sourceBetween("function preflightTrackPlayback(", "async function preflightQueuePlayback(");
   assert.match(preflight, /const statusURL = '\/api\/stream-status\/'/);
   assert.match(preflight, /fetch\(statusURL/);
+  assert.match(preflight, /requiresOfficialFallback[\s\S]*?prewarmSoundCloudPlayer\(track\)/);
   assert.match(html, /function preflightQueuePlayback\(tracks\)/);
   assert.match(html, /preflightQueuePlayback\(QUEUE\)/);
   const prepare = sourceBetween("async function prepareWaveCache()", "async function scRelated(");
