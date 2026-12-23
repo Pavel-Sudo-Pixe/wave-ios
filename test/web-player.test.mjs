@@ -22,7 +22,7 @@ test("SoundCloud widget stays hidden but is used as the playback engine", () => 
   assert.match(html, /showOfficialWidget\(track, token, 'app-player'\)/);
   assert.match(html, /if \(SC_WIDGET_ACTIVE\)[\s\S]*?SC_WIDGET\.play\(\)/);
   assert.match(html, /SC_WIDGET_FRAME === iframe/);
-  assert.match(html, /token === LOAD_TOKEN/);
+  assert.match(html, /SC_WIDGET_TOKEN === LOAD_TOKEN/);
   assert.doesNotMatch(html, /scWidgetLabel|scWidgetOpen/);
 });
 
