@@ -105,3 +105,20 @@ test("same prewarmed track is played without reloading the iframe", () => {
   assert.ok(body.indexOf("iframe.src =") < body.indexOf("const widget = SC.Widget(iframe)"));
   assert.match(body, /bindSoundCloudWidget\(widget, iframe\)/);
 });
+
+test("prewarm click forces SoundCloud auto_play inside the existing iframe", () => {
+  const start = html.indexOf("function showOfficialWidget(");
+  const end = html.indexOf("function showStreamFailure(", start);
+  const body = html.slice(start, end);
+  assert.match(body, /if \(sameLoadedTrack\)[\s\S]*?loadTrackInSoundCloudWidget\(track, token, true\)/);
+  assert.match(html, /SC_WIDGET\.load\(trackUrl, widgetOptionsForTrack\(\), \(\) =>/);
+  assert.match(html, /SC_WIDGET_INITIAL_AUTOPLAY = !prewarming/);
+});
+
+test("wave button sends autoplay load on a ready prewarmed widget", () => {
+  const start = html.indexOf("function primeAudio()");
+  const end = html.indexOf("function playCurrent()", start);
+  const body = html.slice(start, end);
+  assert.match(body, /loadTrackInSoundCloudWidget\(selectedTrack, LOAD_TOKEN, true\)/);
+  assert.match(html, /let playbackStarted = !!\([\s\S]*?SC_WIDGET_LOADING \|\| PLAYING/);
+});
