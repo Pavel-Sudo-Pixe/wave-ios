@@ -1122,25 +1122,23 @@
         #scAudio { display: none; }
         /* Keep the official player alive for audio, but never show its interface. */
         #scWidgetWrap {
-            position: fixed !important;
-            left: 0 !important;
-            top: 0 !important;
-            width: 1px !important;
-            height: 1px !important;
-            overflow: hidden !important;
-            opacity: 0 !important;
-            pointer-events: none !important;
-            clip-path: inset(50%) !important;
-            contain: strict;
+            position: relative;
+            display: block;
+            width: 100%;
+            height: 166px;
+            margin: .35rem 0;
+            overflow: hidden;
+            border-radius: .9rem;
+            background: #fff;
         }
         #scWidgetWrap[hidden] { display: none !important; }
         #scWidget {
             display: block;
-            width: 300px;
+            width: 100%;
             height: 166px;
             border: 0;
-            opacity: 0;
-            pointer-events: none;
+            opacity: 1;
+            pointer-events: auto;
         }
 
         #toast {
@@ -1858,7 +1856,7 @@
                     </div>
                     <a id="scLink" class="cb flat" href="#" target="_blank" title="Открыть в SoundCloud"></a>
                 </div>
-                <div id="scWidgetWrap" hidden aria-hidden="true"></div>
+                <div id="scWidgetWrap" aria-label="Официальный плеер SoundCloud"></div>
                 <div class="row">
                     <span class="time" id="tCur">0:00</span>
                     <input type="range" id="seek" min="0" max="1000" value="0">
@@ -3294,11 +3292,11 @@
             iframe.allow = 'autoplay; encrypted-media; picture-in-picture';
             iframe.setAttribute('scrolling', 'no');
             iframe.setAttribute('frameborder', '0');
-            iframe.style.width = '300px';
+            iframe.style.width = '100%';
             iframe.style.height = '166px';
             iframe.style.border = '0';
-            iframe.style.opacity = '0';
-            iframe.style.pointerEvents = 'none';
+            iframe.style.opacity = '1';
+            iframe.style.pointerEvents = 'auto';
 
             const params = new URLSearchParams({
                 url: trackUrl,
