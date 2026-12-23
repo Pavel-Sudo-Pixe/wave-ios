@@ -80,6 +80,26 @@ test("Widget.load uses the Android APK callback-in-options calling convention", 
   assert.match(load, /isLatestLoad\(\)/);
 });
 
+test("Widget playback timeout reports API, iframe, READY, load callback and PLAY diagnostics", () => {
+  const diagnostic = sourceBetween("function soundCloudWidgetDiagnostic()", "function setWidgetPlaybackState(");
+  assert.match(diagnostic, /API=/);
+  assert.match(diagnostic, /iframe=/);
+  assert.match(diagnostic, /READY=/);
+  assert.match(diagnostic, /callback=/);
+  assert.match(diagnostic, /playCmd=/);
+  assert.match(diagnostic, /PLAY=/);
+
+  const watchdog = sourceBetween("function startSoundCloudWidgetWatchdog(", "function loadTrackInSoundCloudWidget(");
+  assert.match(watchdog, /soundCloudWidgetDiagnostic\(\)/);
+  assert.match(watchdog, /Трек не запустился\. ' \+ diagnostic/);
+  assert.match(watchdog, /Widget playback watchdog expired/);
+
+  const binder = sourceBetween("function bindSoundCloudWidget(", "function showOfficialWidget(");
+  assert.match(binder, /SC_WIDGET_DIAG\.ready = true/);
+  assert.match(binder, /SC_WIDGET_DIAG\.playEvent = true/);
+  assert.match(binder, /SC_WIDGET_DIAG\.widgetError =/);
+});
+
 test("Widget playback has a retry watchdog and advances after the failed retry", () => {
   const watchdog = sourceBetween("function startSoundCloudWidgetWatchdog(", "function loadTrackInSoundCloudWidget(");
   assert.match(watchdog, /setTimeout/);
@@ -117,7 +137,7 @@ test("Widget events drive play state, time, seek, volume and lyrics position", (
 
   const controls = sourceBetween("function bindEvents()", "async function init()");
   assert.match(controls, /SC_WIDGET\.pause\(\)/);
-  assert.match(controls, /SC_WIDGET\.play\(\)/);
+  assert.match(controls, /playSoundCloudWidget\('widget-resume'\)/);
   assert.match(controls, /SC_WIDGET\.seekTo/);
   assert.match(controls, /SC_WIDGET\.setVolume/);
 });
