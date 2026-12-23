@@ -56,6 +56,7 @@ test("track capabilities are preflighted and cached before the user taps Play", 
   assert.match(html, /preflightQueuePlayback\(QUEUE\)/);
   const prepare = sourceBetween("async function prepareWaveCache()", "async function scRelated(");
   assert.ok(prepare.indexOf("preflightQueuePlayback(QUEUE)") < prepare.indexOf("return results"));
+  assert.match(prepare, /info\.kind === 'hls' && !hasProgressive/);
 });
 
 test("cached queue Play starts the real track synchronously from the tap", () => {
@@ -75,6 +76,7 @@ test("HLS fallback chooses native iOS playback or Hls.js and guards stale tracks
   assert.match(hls, /hls\.loadSource\(source\)/);
   assert.match(hls, /token !== LOAD_TOKEN/);
   assert.match(hls, /if \(!hlsOnly\)[\s\S]*?playCurrent\(\)/);
+  assert.match(hls, /if \(hlsOnly \|\| status >= 500\)[\s\S]*?showOfficialWidget/);
   assert.match(hls, /showOfficialWidget\(track, token, 'drm-protected'\)/);
 });
 
