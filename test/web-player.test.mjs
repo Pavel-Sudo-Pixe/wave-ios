@@ -52,7 +52,9 @@ test("the SoundCloud iframe is invisible and reserved for protected or failed tr
 test("track capabilities are preflighted and cached before the user taps Play", () => {
   assert.match(html, /const STREAM_PREFLIGHTS = new Map\(\)/);
   assert.match(html, /function classifyStreamPlayback\(info\)/);
-  assert.match(html, /fetch\('\/api\/stream-status\/'/);
+  const preflight = sourceBetween("function preflightTrackPlayback(", "async function preflightQueuePlayback(");
+  assert.match(preflight, /const statusURL = '\/api\/stream-status\/'/);
+  assert.match(preflight, /fetch\(statusURL/);
   assert.match(html, /function preflightQueuePlayback\(tracks\)/);
   assert.match(html, /preflightQueuePlayback\(QUEUE\)/);
   const prepare = sourceBetween("async function prepareWaveCache()", "async function scRelated(");
