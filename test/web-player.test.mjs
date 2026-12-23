@@ -58,6 +58,17 @@ test("normal playback always goes through the persistent SoundCloud Widget", () 
   assert.match(play, /SC_WIDGET_RETRY_COUNT = 0/);
 });
 
+test("a prewarmed track starts synchronously from the Play gesture", () => {
+  const widget = sourceBetween("function showOfficialWidget(", "function showStreamFailure(");
+  const cachedStart = sourceBetween.call(null, "if (sameLoadedTrack) {", "} else {");
+  assert.match(widget, /startSoundCloudWidgetWatchdog\(track, token\)/);
+  assert.match(cachedStart, /SC_WIDGET_LOADING = false/);
+  assert.match(cachedStart, /SC_WIDGET\.play\(\)/);
+  assert.ok(cachedStart.indexOf("SC_WIDGET.play()") <
+    cachedStart.indexOf("loadTrackInSoundCloudWidget(track, token, true)"),
+    "the first attempt must call play() synchronously; reloading is only a catch fallback");
+});
+
 test("Widget.load uses the Android APK callback-in-options calling convention", () => {
   const options = sourceBetween("function widgetOptionsForTrack(", "function startSoundCloudWidgetWatchdog(");
   assert.match(options, /auto_play: true/);
