@@ -96,12 +96,12 @@ test("widget starts playback only after load callback for a new track", () => {
   assert.match(body, /SC_WIDGET_LOADED_TRACK_ID = trackId/);
 });
 
-test("same prewarmed track is played without reloading the iframe", () => {
+test("same prewarmed track is loaded with autoplay without recreating the iframe", () => {
   const start = html.indexOf("function showOfficialWidget(");
   const end = html.indexOf("function showStreamFailure(", start);
   const body = html.slice(start, end);
   assert.match(body, /const sameLoadedTrack = SC_WIDGET_READY/);
-  assert.match(body, /if \(sameLoadedTrack\)[\s\S]*?SC_WIDGET\.play\(\)/);
+  assert.match(body, /if \(sameLoadedTrack\)[\s\S]*?loadTrackInSoundCloudWidget\(track, token, true\)/);
   assert.ok(body.indexOf("iframe.src =") < body.indexOf("const widget = SC.Widget(iframe)"));
   assert.match(body, /bindSoundCloudWidget\(widget, iframe\)/);
 });
