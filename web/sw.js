@@ -1,4 +1,4 @@
-const CACHE_NAME = "scwave-shell-v26";
+const CACHE_NAME = "scwave-shell-v27";
 const SHELL = ["./index.html", "./manifest.webmanifest", "./icon.svg", "./web-bridge.js"];
 
 async function refreshRequest(request, cache, cacheKey = request) {
