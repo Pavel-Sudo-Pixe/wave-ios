@@ -3013,7 +3013,6 @@
             iframe.allow = 'autoplay; encrypted-media; picture-in-picture';
             iframe.setAttribute('scrolling', 'no');
             iframe.setAttribute('frameborder', '0');
-            iframe.referrerPolicy = 'strict-origin-when-cross-origin';
             iframe.style.width = '300px';
             iframe.style.height = '166px';
             iframe.style.border = '0';
@@ -4670,8 +4669,8 @@
                 const t = QUEUE[IDX];
                 if (!t || !t.dur) { SEEKING = false; return; }
                 const pos = Math.round((+seek.value / 1000) * t.dur);
-                if (SC_WIDGET_ACTIVE && SC_WIDGET) {
-                    try { SC_WIDGET.seekTo(Math.max(0, pos)); } catch (e) {}
+                if (SC_WIDGET_ACTIVE) {
+                    if (SC_WIDGET) try { SC_WIDGET.seekTo(Math.max(0, pos)); } catch (e) {}
                     SC_WIDGET_POSITION = Math.max(0, pos / 1000);
                 } else {
                     AUDIO_EL.currentTime = Math.max(0, pos / 1000);
