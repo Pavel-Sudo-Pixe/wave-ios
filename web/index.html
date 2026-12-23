@@ -2387,9 +2387,6 @@
         }
 
         async function prepareWaveCache() {
-            const cachedTrack = QUEUE[0] || store.get('waveWarmTrack', null);
-            if (cachedTrack) prewarmSoundCloudPlayer(cachedTrack);
-
             const likedTracks = await getLikedTracksFast();
             if (!QUEUE.length) {
                 const quickQueue = makeQuickWaveQueue(likedTracks);
@@ -2401,17 +2398,21 @@
                 }
             }
 
-            if (!SC_WIDGET_FRAME && QUEUE.length) {
-                prewarmSoundCloudPlayer(QUEUE[0]);
-            }
             if (QUEUE.length) {
-                preflightQueuePlayback(QUEUE).catch(error =>
-                    console.warn('[SCWave] playback preflight queue failed:', error));
+                const results = await preflightQueuePlayback(QUEUE);
+                const first = QUEUE[0];
+                const firstInfo = first && STREAM_PREFLIGHTS.get(String(first.id));
+                // Warm the official iframe only when every higher-priority
+                // direct transport has been ruled out and this is DRM-only.
+                if (firstInfo && firstInfo.kind === 'widget') {
+                    prewarmSoundCloudPlayer(first);
+                }
+                return results;
             }
             return likedTracks;
         }
 
-        async function scRelated(trackId) {
+                async function scRelated(trackId) {
             try {
                 const res = await scReq('GET', `/tracks/${trackId}/related`, { limit: 20 });
                 return res.collection || [];
@@ -3508,60 +3509,92 @@
 
                 async function startHlsFallback(track, token, code, hlsOnly = true) {
             if (!track || token !== LOAD_TOKEN) return;
-            // Do not bounce endlessly between HLS and progressive when both
-            // transports have already failed for this track.
-            if (HLS_FAILED_IDS.has(String(track.id))) {
-                showStreamFailure(track, code);
+            const trackId = String(track.id);
+            if (HLS_FAILED_IDS.has(trackId)) {
+                if (hlsOnly) showOfficialWidget(track, token, 'hls-retry-failed');
                 return;
             }
             if (!CFG.client_id) {
-                showStreamFailure(track, code);
+                showOfficialWidget(track, token, 'client-id-unavailable');
                 return;
             }
+
             WANT_PLAY = true;
-            if (hlsOnly) HLS_ONLY_IDS.add(String(track.id));
-            else HLS_ONLY_IDS.delete(String(track.id));
+            if (hlsOnly) HLS_ONLY_IDS.add(trackId);
+            else HLS_ONLY_IDS.delete(trackId);
             const source = hlsURLForTrack(track);
             AUDIO_EL.dataset.loadToken = String(token);
+            AUDIO_EL.dataset.trackId = trackId;
+            AUDIO_EL.dataset.activeSrc = '';
             AUDIO_EL.dataset.streamMode = 'hls';
-            HLS_TRACK_ID = String(track.id);
+            HLS_TRACK_ID = trackId;
+
+            const failHls = (status, responseText, error) => {
+                if (token !== LOAD_TOKEN || !WANT_PLAY) return;
+                let responseInfo = {};
+                try { responseInfo = responseText ? JSON.parse(responseText) : {}; } catch (_) {}
+                console.warn('[SCWave] HLS playback failed:', {
+                    status, responseInfo, error: error && error.message
+                });
+                HLS_FAILED_IDS.add(trackId);
+                WANT_PLAY = false;
+                clearHlsPlayback();
+                AUDIO_EL.pause();
+                AUDIO_EL.removeAttribute('src');
+                AUDIO_EL.load();
+                AUDIO_EL.dataset.activeSrc = '';
+                AUDIO_EL.dataset.streamMode = 'failed';
+
+                if (responseInfo.drm_protected || responseInfo.code === 'drm_protected_stream' ||
+                    responseInfo.error === 'drm_protected_stream') {
+                    showOfficialWidget(track, token, 'drm-protected');
+                    return;
+                }
+                if (!hlsOnly) {
+                    toast('HLS не загрузился' + (status ? ' HTTP ' + status : '') +
+                        '. Переключаюсь на progressive-аудио…');
+                    playCurrent();
+                    return;
+                }
+                if (status >= 500) {
+                    showOfficialWidget(track, token, 'hls-upstream-error');
+                    return;
+                }
+                const detail = responseInfo.message || responseInfo.error ||
+                    (error && error.message) || 'неизвестная ошибка';
+                toast('Не удалось запустить HLS: ' + String(detail).replace(/\s+/g, ' ').slice(0, 170), true);
+            };
 
             const tryPlayback = () => {
                 if (token !== LOAD_TOKEN || !WANT_PLAY) return;
-                const promise = AUDIO_EL.play();
-                if (promise && promise.catch) promise.catch(error => {
+                playAudioElement('hls', error => {
                     if (token !== LOAD_TOKEN) return;
-                    WANT_PLAY = false;
-                    $('#bPlay').innerHTML = ic('play');
-                    if (error && error.name === 'NotAllowedError') toast('HLS-поток подготовлен. Нажми Play ещё раз.', true);
-                    else {
-                        console.warn('[SCWave] HLS playback failed:', error);
-                        showStreamFailure(track, code);
-                    }
-                });
+                    if (error && error.name === 'NotAllowedError') return;
+                    failHls(0, '', error);
+                }, () => token === LOAD_TOKEN && WANT_PLAY);
             };
 
             const hlsLibrary = isIOSNativeHlsHost()
                 ? null
                 : (window.Hls || await ensureHlsLibrary().catch(() => null));
             if (token !== LOAD_TOKEN || !WANT_PLAY) return;
+
             if (hlsLibrary && hlsLibrary.isSupported()) {
                 clearHlsPlayback();
                 AUDIO_EL.pause();
                 AUDIO_EL.removeAttribute('src');
                 AUDIO_EL.load();
-                HLS_TRACK_ID = String(track.id);
                 const hls = new hlsLibrary({
                     enableWorker: true,
                     lowLatencyMode: false,
                     backBufferLength: 45,
-                    manifestLoadingMaxRetry: 4,
-                    manifestLoadingRetryDelay: 1000,
-                    manifestLoadingMaxRetryTimeout: 10000,
-                    levelLoadingMaxRetry: 4,
-                    levelLoadingRetryDelay: 1000,
-                    fragLoadingMaxRetry: 4,
-                    fragLoadingRetryDelay: 1000
+                    manifestLoadingMaxRetry: 3,
+                    manifestLoadingRetryDelay: 700,
+                    manifestLoadingMaxRetryTimeout: 7000,
+                    levelLoadingMaxRetry: 3,
+                    levelLoadingRetryDelay: 700,
+                    fragLoadingMaxRetry: 3,
+                    fragLoadingRetryDelay: 700
                 });
                 HLS_INSTANCE = hls;
                 hls.on(hlsLibrary.Events.MEDIA_ATTACHED, () => {
@@ -3570,67 +3603,16 @@
                     hls.loadSource(source);
                 });
                 hls.on(hlsLibrary.Events.MANIFEST_PARSED, () => {
-                    if (HLS_INSTANCE === hls) tryPlayback();
+                    if (HLS_INSTANCE === hls && token === LOAD_TOKEN) tryPlayback();
                 });
                 hls.on(hlsLibrary.Events.ERROR, (event, data) => {
-                    if (!data || !data.fatal || HLS_INSTANCE !== hls) return;
+                    if (!data || !data.fatal || HLS_INSTANCE !== hls || token !== LOAD_TOKEN) return;
                     const response = data.response || {};
-                    const status = Number(response.code) || 0;
-                    const responseText = typeof response.text === 'string'
-                        ? response.text.replace(/\s+/g, ' ').slice(0, 180)
-                        : '';
-                    console.warn('[SCWave] fatal HLS error:', {
-                        type: data.type,
-                        details: data.details,
-                        status,
-                        responseText,
-                        url: response.url || ''
-                    });
-
-                    // Release the failed Hls.js instance. Otherwise the next Play
-                    // tap would call audio.play() on the same broken HLS session.
-                    WANT_PLAY = false;
-                    clearHlsPlayback();
-                    AUDIO_EL.pause();
-                    AUDIO_EL.removeAttribute('src');
-                    AUDIO_EL.load();
-                    AUDIO_EL.dataset.streamMode = 'progressive';
-                    $('#bPlay').innerHTML = ic('play');
-
-                    let manifestError = null;
-                    try { manifestError = responseText ? JSON.parse(responseText) : null; } catch (e) {}
-
-                    if (status === 415 && manifestError &&
-                        (manifestError.code === 'drm_protected_stream' || manifestError.drm_protected)) {
-                        HLS_FAILED_IDS.add(String(track.id));
-                        showOfficialWidget(track, token, 'drm-protected');
-                        return;
-                    }
-
-                    HLS_FAILED_IDS.add(String(track.id));
-                    if (!HLS_ONLY_IDS.has(String(track.id))) {
-                        toast('HLS не загрузился' + (status ? ' HTTP ' + status : '') +
-                            '. Переключаюсь на progressive-аудио…');
-                        playCurrent();
-                        return;
-                    }
-                    const statusText = status ? ' HTTP ' + status : '';
-                    const detail = manifestError && manifestError.message
-                        ? manifestError.message
-                        : (manifestError && manifestError.error ? manifestError.error : responseText);
-                    const detailText = detail ? ': ' + String(detail).replace(/\s+/g, ' ').slice(0, 180) : '';
-                    if (manifestError && (manifestError.drm_protected || manifestError.code === 'drm_protected_stream')) {
-                        showOfficialWidget(track, token, 'drm-protected');
-                        return;
-                    }
-                    toast('Не удалось загрузить HLS-манифест' + statusText + detailText, true);
-
-                    const statusText = status ? ' (HTTP ' + status + ')' : '';
-                    const detailText = responseText ? ': ' + responseText : '';
-                    toast('Не удалось загрузить HLS-манифест' + statusText + detailText, true);
+                    failHls(Number(response.code) || 0,
+                        typeof response.text === 'string' ? response.text : '',
+                        new Error(data.details || data.type || 'fatal HLS error'));
                 });
                 hls.attachMedia(AUDIO_EL);
-                toast('Для этого трека используется HLS. Подготавливаю поток…');
                 return;
             }
 
@@ -3639,20 +3621,21 @@
                 AUDIO_EL.pause();
                 AUDIO_EL.removeAttribute('src');
                 AUDIO_EL.load();
-                HLS_TRACK_ID = String(track.id);
+                HLS_TRACK_ID = trackId;
+                AUDIO_EL.dataset.loadToken = String(token);
+                AUDIO_EL.dataset.trackId = trackId;
+                AUDIO_EL.dataset.streamMode = 'hls';
                 AUDIO_EL.src = source;
                 AUDIO_EL.dataset.activeSrc = AUDIO_EL.src;
                 AUDIO_EL.load();
                 tryPlayback();
-                toast('Подключён HLS-поток SoundCloud.');
                 return;
             }
 
-            HLS_FAILED_IDS.add(String(track.id));
-            showOfficialWidget(track, token, 'hls-unavailable');
+            failHls(0, '', new Error('В этом WebView нет HLS-декодера'));
         }
 
-        function streamURLForTrack(track) {
+                function streamURLForTrack(track) {
             if (!track || !track.id) throw new Error('Не выбран трек');
             if (!CFG.client_id) throw new Error('Не найден SoundCloud client_id. Обнови страницу и попробуй снова.');
             // Relative path: the Worker proxies the SoundCloud audio (Range included).
@@ -3660,8 +3643,14 @@
         }
 
         function schedulePlay() {
-            // Called directly by tap handlers for queue/next/previous so that
-            // audio.play() remains in the user's activation.
+            // Called synchronously by tap handlers for queue/next/previous.
+            // If preflight already identified HLS, unlock this media element now;
+            // otherwise the direct progressive path starts without an extra step.
+            const track = QUEUE[IDX];
+            const preflight = track && STREAM_PREFLIGHTS.get(String(track.id));
+            if (preflight && !preflight.promise && preflight.kind === 'hls') {
+                primeSilentAudioElementForGesture();
+            }
             playCurrent();
         }
 
@@ -3708,27 +3697,9 @@
             return silentURL;
         }
 
-        function primeAudio() {
+        function primeSilentAudioElementForGesture() {
             if (!AUDIO_EL) bindAudioEvents();
-            if (SC_WIDGET_ACTIVE) clearOfficialWidget();
-
-            // When the cached queue is ready, start the actual track inside this
-            // tap handler. No recommendation/API wait sits between the gesture and audio.play().
-            if (SC_WIDGET_ACTIVE && PLAYING) return;
-            if (SC_WIDGET_ACTIVE) clearOfficialWidget();
             if (PLAYING) return;
-            if (QUEUE.length) {
-                if (IDX < 0 || !QUEUE[IDX]) IDX = 0;
-                LYRICS_FETCHED_ID = null;
-                updateQueue();
-                store.set('waveQueue', QUEUE);
-                store.set('waveWarmTrack', QUEUE[IDX]);
-                playCurrent();
-                return;
-            }
-
-            // First-ever launch may not have a track until profile likes load.
-            // Unlock this same HTMLAudioElement now so the later URL swap can play.
             const token = ++LOAD_TOKEN;
             WANT_PLAY = false;
             PRIMING = true;
@@ -3748,7 +3719,33 @@
             }
         }
 
-        function playCurrent() {
+        function primeAudio() {
+            if (!AUDIO_EL) bindAudioEvents();
+            if (SC_WIDGET_ACTIVE && PLAYING) return;
+            if (SC_WIDGET_ACTIVE) clearOfficialWidget();
+            if (PLAYING) return;
+
+            // Cached queues start the real media request immediately inside this tap.
+            if (QUEUE.length) {
+                if (IDX < 0 || !QUEUE[IDX]) IDX = 0;
+                const selected = QUEUE[IDX];
+                const preflight = selected && STREAM_PREFLIGHTS.get(String(selected.id));
+                if (preflight && !preflight.promise && preflight.kind === 'hls') {
+                    primeSilentAudioElementForGesture();
+                }
+                LYRICS_FETCHED_ID = null;
+                updateQueue();
+                store.set('waveQueue', QUEUE);
+                store.set('waveWarmTrack', selected);
+                playCurrent();
+                return;
+            }
+
+            // First launch may have no cached track until SoundCloud likes arrive.
+            primeSilentAudioElementForGesture();
+        }
+
+                function playCurrent() {
             if (IDX < 0 || !QUEUE[IDX]) return;
             if (!AUDIO_EL) bindAudioEvents();
 
@@ -5096,29 +5093,9 @@
                         WANT_PLAY = false;
                         SC_WIDGET_PAUSED_BY_USER = true;
                         if (SC_WIDGET) {
-                            try { SC_WIDGET.pause(); } catch (error) { console.warn('[SCWave] widget pause failed:', error); }
-                        }
-                    } else {
-                        WANT_PLAY = true;
-                        if (SC_WIDGET && SC_WIDGET_READY && !SC_WIDGET_LOADING) {
-                            if (SC_WIDGET_PAUSED_BY_USER) {
-                                SC_WIDGET_PAUSED_BY_USER = false;
-                                try { SC_WIDGET.play(); } catch (error) { console.warn('[SCWave] widget resume failed:', error); }
-                            } else {
-                                loadTrackInSoundCloudWidget(QUEUE[IDX] || SC_WIDGET_TRACK, LOAD_TOKEN, true);
+                            try { SC_WIDGET.pause(); } catch (error) {
+                                console.warn('[SCWave] widget pause failed:', error);
                             }
-                        } else {
-                            toast('SoundCloud подготавливает трек. Автозапуск продолжится после загрузки.');
-                        }
-                    }
-                    return;
-                }
-                if (SC_WIDGET_ACTIVE) {
-                    if (PLAYING) {
-                        WANT_PLAY = false;
-                        SC_WIDGET_PAUSED_BY_USER = true;
-                        if (SC_WIDGET) try { SC_WIDGET.pause(); } catch (error) {
-                            console.warn('[SCWave] widget pause failed:', error);
                         }
                     } else {
                         WANT_PLAY = true;
@@ -5131,6 +5108,8 @@
                             } else {
                                 loadTrackInSoundCloudWidget(QUEUE[IDX] || SC_WIDGET_TRACK, LOAD_TOKEN, true);
                             }
+                        } else {
+                            toast('SoundCloud подготавливает защищённый трек…');
                         }
                     }
                     return;
@@ -5142,7 +5121,7 @@
                     playCurrent();
                 }
             };
-            $('#bNext').onclick = nextTrack;
+                        $('#bNext').onclick = nextTrack;
             $('#bPrev').onclick = prevTrack;
             $('#bLike').onclick = toggleLike;
             $('#scLink').addEventListener('click', e => {
@@ -5295,16 +5274,10 @@
             applyPrefs();
             updateHero();
             bindEvents();
-            ensureSoundCloudWidgetApi().catch(error =>
-                console.warn('[SCWave] SoundCloud Widget API preload failed:', error));
-            if (!isIOSNativeHlsHost()) ensureHlsLibrary().catch(error =>
-                console.warn('[SCWave] HLS runtime preload failed:', error));
             updateAccountUI();
             if (CFG.token || CFG.user) {
                 prepareWaveCache().catch(error =>
                     console.warn('[SCWave] background wave prewarm failed:', error));
-            } else {
-                prewarmSoundCloudPlayer(QUEUE[0] || store.get('waveWarmTrack', null));
             }
             // Resolve the public client_id in the background so the first tap
             // never waits on it. Failures are reported when the user acts.
