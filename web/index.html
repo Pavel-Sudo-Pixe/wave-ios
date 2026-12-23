@@ -2386,9 +2386,17 @@
         }
 
         async function prepareWaveCache() {
-            // Load the first queue item and prepare the hidden SoundCloud Widget
-            // before the user taps Play. This mirrors the APK's startup path and
-            // avoids waiting for track capability/HLS probes after the tap.
+            // Reuse a cached first track immediately, before any network request.
+            const cachedWarmTrack = QUEUE[IDX >= 0 ? IDX : 0] ||
+                store.get('waveWarmTrack', null);
+            if (!QUEUE.length && cachedWarmTrack && cachedWarmTrack.id) {
+                QUEUE = [cachedWarmTrack];
+                IDX = -1;
+                updateQueue();
+            }
+            if (cachedWarmTrack) prewarmSoundCloudPlayer(cachedWarmTrack);
+
+            // If this is a cold install, resolve likes and prepare the first item.
             const likedTracks = await getLikedTracksFast();
             if (!QUEUE.length) {
                 const quickQueue = makeQuickWaveQueue(likedTracks);
