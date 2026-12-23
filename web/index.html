@@ -3015,10 +3015,10 @@
             if (!track || !track.id || !CFG.client_id) return Promise.resolve(null);
             const id = String(track.id);
             const existing = STREAM_PREFLIGHTS.get(id);
+            if (existing && existing.promise) return existing.promise;
             if (existing && existing.checkedAt && Date.now() - existing.checkedAt < 60000) {
                 return Promise.resolve(existing);
             }
-            if (existing && existing.promise) return existing.promise;
 
             const entry = { kind: 'checking', info: null, checkedAt: 0, promise: null };
             entry.promise = fetch('/api/stream-status/' + encodeURIComponent(id) +
@@ -3080,8 +3080,10 @@
 
             const rank = { progressive: 0, hls: 1, unknown: 2, widget: 3, checking: 2 };
             const original = QUEUE.slice();
-            const order = new Map(results.filter(Boolean).map(result => [String(result.info && result.info.id ||
-                (candidates[results.indexOf(result)] && candidates[results.indexOf(result)].id)), rank[result.kind] ?? 2]));
+            const order = new Map(candidates.map((track, index) => [
+                String(track.id),
+                rank[results[index] && results[index].kind] ?? 2
+            ]));
             QUEUE = original.map((track, index) => ({ track, index,
                 rank: order.has(String(track.id)) ? order.get(String(track.id)) : 2 }))
                 .sort((a, b) => a.rank - b.rank || a.index - b.index)
@@ -3343,6 +3345,8 @@
                 AUDIO_EL.removeAttribute('src');
                 AUDIO_EL.load();
                 AUDIO_EL.dataset.loadToken = String(token);
+                AUDIO_EL.dataset.trackId = String(track.id);
+                AUDIO_EL.dataset.activeSrc = '';
                 AUDIO_EL.dataset.streamMode = 'widget';
             }
 
@@ -3478,8 +3482,7 @@
                     showOfficialWidget(track, diagnosisToken, 'drm-protected');
                     return;
                 }
-                if (hasClearHls && !HLS_FAILED_IDS.has(String(track.id)) &&
-                    (kind === 'hls' || info.playback === 'hls' || !hasProgressive || info.progressive_error)) {
+                if (hasClearHls && !HLS_FAILED_IDS.has(String(track.id))) {
                     toast('Переключаюсь на незашифрованный HLS-поток SoundCloud…');
                     startHlsFallback(track, diagnosisToken, code, !hasProgressive);
                     return;
@@ -3645,8 +3648,8 @@
                 return;
             }
 
-            AUDIO_EL.dataset.streamMode = 'progressive';
-            showStreamFailure(track, code);
+            HLS_FAILED_IDS.add(String(track.id));
+            showOfficialWidget(track, token, 'hls-unavailable');
         }
 
         function streamURLForTrack(track) {
@@ -3711,8 +3714,11 @@
 
             // When the cached queue is ready, start the actual track inside this
             // tap handler. No recommendation/API wait sits between the gesture and audio.play().
-            if (IDX < 0 && QUEUE.length) {
-                IDX = 0;
+            if (SC_WIDGET_ACTIVE && PLAYING) return;
+            if (SC_WIDGET_ACTIVE) clearOfficialWidget();
+            if (PLAYING) return;
+            if (QUEUE.length) {
+                if (IDX < 0 || !QUEUE[IDX]) IDX = 0;
                 LYRICS_FETCHED_ID = null;
                 updateQueue();
                 store.set('waveQueue', QUEUE);
@@ -3720,7 +3726,6 @@
                 playCurrent();
                 return;
             }
-            if (PLAYING) return;
 
             // First-ever launch may not have a track until profile likes load.
             // Unlock this same HTMLAudioElement now so the later URL swap can play.
@@ -3786,7 +3791,8 @@
                 showOfficialWidget(track, token, 'drm-protected');
                 return;
             }
-            if (preflight && !preflight.promise && preflight.kind === 'hls') {
+            if (preflight && !preflight.promise && preflight.kind === 'hls' &&
+                !HLS_FAILED_IDS.has(trackId)) {
                 WANT_PLAY = true;
                 startHlsFallback(track, token, 415, !(
                     preflight.info && Array.isArray(preflight.info.formats) &&
