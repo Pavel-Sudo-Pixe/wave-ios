@@ -1131,8 +1131,8 @@
         #scWidgetWrap[hidden] { display: none !important; }
         #scWidget {
             display: block;
-            width: 1px;
-            height: 1px;
+            width: 300px;
+            height: 166px;
             border: 0;
             opacity: 0;
             pointer-events: none;
@@ -3014,8 +3014,8 @@
             iframe.setAttribute('scrolling', 'no');
             iframe.setAttribute('frameborder', '0');
             iframe.referrerPolicy = 'strict-origin-when-cross-origin';
-            iframe.style.width = '1px';
-            iframe.style.height = '1px';
+            iframe.style.width = '300px';
+            iframe.style.height = '166px';
             iframe.style.border = '0';
             iframe.style.opacity = '0';
             iframe.style.pointerEvents = 'none';
@@ -3049,6 +3049,7 @@
             $('#bPlay').innerHTML = ic('play');
             document.body.classList.remove('playing');
             setVizCapture(false);
+            $('#player').classList.add('sc-widget-active');
             syncMedia();
 
             const isCurrent = widget => token === LOAD_TOKEN &&
