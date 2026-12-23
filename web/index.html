@@ -1118,23 +1118,26 @@
 
         #scAudio { display: none; }
         /* The official player is kept off-screen only for DRM-only fallback tracks. */
+        /* Match the Android APK: keep a full-size official player off-screen. */
         #scWidgetWrap {
             position: fixed !important;
-            left: 0 !important;
+            left: -9999px !important;
             top: 0 !important;
-            width: 1px !important;
-            height: 1px !important;
+            width: 300px !important;
+            height: 120px !important;
             overflow: hidden !important;
             opacity: 0 !important;
             pointer-events: none !important;
-            clip-path: inset(50%) !important;
-            contain: strict;
+            contain: layout size paint;
         }
         #scWidgetWrap[hidden] { display: none !important; }
         #scWidget {
             display: block;
-            width: 1px;
-            height: 1px;
+            position: absolute;
+            left: 0;
+            top: 0;
+            width: 300px;
+            height: 120px;
             border: 0;
             opacity: 0;
             pointer-events: none;
@@ -2073,6 +2076,8 @@
         let SC_WIDGET_TRACK = null;
         let SC_WIDGET_LOADING = false;
         let SC_WIDGET_PAUSED_BY_USER = false;
+        let SC_WIDGET_WATCHDOG = null;
+        let SC_WIDGET_RETRY_COUNT = 0;
         let SC_WIDGET_INITIAL_TRACK_ID = null;
         let SC_WIDGET_INITIAL_AUTOPLAY = false;
         let SC_WIDGET_LOADED_TRACK_ID = null;
@@ -2384,8 +2389,9 @@
         }
 
         async function prepareWaveCache() {
-            // Start probing a cached queue immediately, before waiting for profile likes.
-            const cachedPreflight = QUEUE.length ? preflightQueuePlayback(QUEUE) : null;
+            // Load the first queue item and prepare the hidden SoundCloud Widget
+            // before the user taps Play. This mirrors the APK's startup path and
+            // avoids waiting for track capability/HLS probes after the tap.
             const likedTracks = await getLikedTracksFast();
             if (!QUEUE.length) {
                 const quickQueue = makeQuickWaveQueue(likedTracks);
@@ -2394,31 +2400,16 @@
                     IDX = -1;
                     store.set('waveQueue', QUEUE);
                     store.set('waveWarmTrack', QUEUE[0]);
+                    updateQueue();
                 }
             }
 
-            if (QUEUE.length) {
-                const results = cachedPreflight
-                    ? await cachedPreflight
-                    : await preflightQueuePlayback(QUEUE);
-                const protectedTrack = QUEUE.slice(Math.max(0, IDX + 1)).find(track => {
-                    const info = STREAM_PREFLIGHTS.get(String(track.id));
-                    if (!info) return false;
-                    const formats = Array.isArray(info.info && info.info.formats)
-                        ? info.info.formats : [];
-                    const hasProgressive = formats.some(value =>
-                        String(value).startsWith('progressive/'));
-                    return info.kind === 'widget' || (info.kind === 'hls' && !hasProgressive);
-                });
-                if (IDX < 0 && !WANT_PLAY && protectedTrack) {
-                    prewarmSoundCloudPlayer(protectedTrack);
-                }
-                return results;
-            }
-            return likedTracks;
+            const warmTrack = QUEUE[IDX >= 0 ? IDX : 0];
+            if (warmTrack) prewarmSoundCloudPlayer(warmTrack);
+            return QUEUE;
         }
 
-                async function scRelated(trackId) {
+        async function scRelated(trackId) {
             try {
                 const res = await scReq('GET', `/tracks/${trackId}/related`, { limit: 20 });
                 return res.collection || [];
@@ -2460,15 +2451,10 @@
                     }
                     return;
                 }
-                if (AUDIO_EL && !PLAYING) {
-                    const result = AUDIO_EL.play();
-                    if (result && result.catch) result.catch(error => {
-                        console.warn('[SCWave] media command play rejected:', error);
-                    });
-                }
+                if (!PLAYING) playCurrent();
             } else if (cmd === 'pause') {
                 WANT_PLAY = false;
-                if (SC_WIDGET_ACTIVE && SC_WIDGET) {
+                if (SC_WIDGET) {
                     SC_WIDGET_PAUSED_BY_USER = true;
                     try { SC_WIDGET.pause(); } catch (error) { console.warn('[SCWave] widget pause failed:', error); }
                 } else if (AUDIO_EL && PLAYING) AUDIO_EL.pause();
@@ -3204,8 +3190,8 @@
             }
         }
 
-        function widgetOptionsForTrack() {
-            return {
+        function widgetOptionsForTrack(callback = null) {
+            const options = {
                 auto_play: true,
                 hide_related: true,
                 show_comments: false,
@@ -3214,6 +3200,28 @@
                 visual: false,
                 show_teaser: false
             };
+            // The Android APK passes the load callback inside the options object.
+            if (typeof callback === 'function') options.callback = callback;
+            return options;
+        }
+
+        function startSoundCloudWidgetWatchdog(track, token) {
+            clearTimeout(SC_WIDGET_WATCHDOG);
+            SC_WIDGET_WATCHDOG = setTimeout(() => {
+                if (token !== LOAD_TOKEN || !SC_WIDGET_ACTIVE || STARTED || !WANT_PLAY) return;
+                if (SC_WIDGET_RETRY_COUNT < 1) {
+                    SC_WIDGET_RETRY_COUNT++;
+                    loadTrackInSoundCloudWidget(track, token, true);
+                    return;
+                }
+
+                SC_WIDGET_RETRY_COUNT = 0;
+                SC_WIDGET_LOADING = false;
+                WANT_PLAY = false;
+                setWidgetPlaybackState(false);
+                toast('Трек не запустился. Переключаю следующий…', true);
+                if (IDX + 1 < QUEUE.length) nextTrack();
+            }, 12000);
         }
 
         function loadTrackInSoundCloudWidget(track, token, forceReload = false) {
@@ -3248,13 +3256,15 @@
 
             try {
                 if (alreadyLoaded) {
+                    startSoundCloudWidgetWatchdog(track, token);
                     SC_WIDGET.play();
                     return true;
                 }
 
-                // Widget.load is asynchronous. Wait for SoundCloud's callback
-                // instead of sending play() while the old item is still loaded.
-                SC_WIDGET.load(trackUrl, widgetOptionsForTrack(), () => {
+                // Use the same Widget.load callback form as the Android APK.
+                // Keep a watchdog because iOS WebViews sometimes fail silently.
+                startSoundCloudWidgetWatchdog(track, token);
+                SC_WIDGET.load(trackUrl, widgetOptionsForTrack(() => {
                     if (!isLatestLoad()) return;
                     SC_WIDGET_LOADED_TRACK_ID = trackId;
                     SC_WIDGET_LOADING = false;
@@ -3264,7 +3274,7 @@
                             console.warn('[SCWave] play after widget load failed:', error);
                         }
                     }
-                });
+                }));
                 return true;
             } catch (error) {
                 if (isLatestLoad()) {
@@ -3286,6 +3296,8 @@
 
             if (events.PLAY) widget.bind(events.PLAY, () => {
                 if (!isCurrent()) return;
+                clearTimeout(SC_WIDGET_WATCHDOG);
+                SC_WIDGET_RETRY_COUNT = 0;
                 SC_WIDGET_LOADING = false;
                 SC_WIDGET_PAUSED_BY_USER = false;
                 setWidgetPlaybackState(true);
@@ -3366,11 +3378,18 @@
 
             if (events.ERROR) widget.bind(events.ERROR, error => {
                 if (!isCurrent()) return;
+                console.warn('[SCWave] SoundCloud widget error:', error);
+                if (SC_WIDGET_RETRY_COUNT < 1 && SC_WIDGET_TRACK) {
+                    SC_WIDGET_RETRY_COUNT++;
+                    loadTrackInSoundCloudWidget(SC_WIDGET_TRACK, SC_WIDGET_TOKEN, true);
+                    return;
+                }
+                clearTimeout(SC_WIDGET_WATCHDOG);
                 SC_WIDGET_LOADING = false;
                 WANT_PLAY = false;
                 setWidgetPlaybackState(false);
-                console.warn('[SCWave] SoundCloud widget error:', error);
                 toast('SoundCloud не смог загрузить этот трек.', true);
+                if (IDX + 1 < QUEUE.length) nextTrack();
             });
         }
 
@@ -3442,8 +3461,8 @@
             iframe.allow = 'autoplay; encrypted-media; picture-in-picture';
             iframe.setAttribute('scrolling', 'no');
             iframe.setAttribute('frameborder', '0');
-            iframe.style.width = '1px';
-            iframe.style.height = '1px';
+            iframe.style.width = '300px';
+            iframe.style.height = '120px';
             iframe.style.border = '0';
             iframe.style.opacity = '0';
             iframe.style.pointerEvents = 'none';
@@ -3696,14 +3715,7 @@
         }
 
         function schedulePlay() {
-            // Called synchronously by tap handlers for queue/next/previous.
-            // If preflight already identified HLS, unlock this media element now;
-            // otherwise the direct progressive path starts without an extra step.
-            const track = QUEUE[IDX];
-            const preflight = track && STREAM_PREFLIGHTS.get(String(track.id));
-            if (preflight && !preflight.promise && preflight.kind === 'hls') {
-                primeSilentAudioElementForGesture();
-            }
+            // Queue taps should reach SoundCloud immediately, in the same gesture.
             playCurrent();
         }
 
@@ -3796,127 +3808,44 @@
 
         function primeAudio() {
             if (!AUDIO_EL) bindAudioEvents();
-            if (SC_WIDGET_ACTIVE && PLAYING) return;
-            if (SC_WIDGET_ACTIVE) clearOfficialWidget();
             if (PLAYING) return;
+            if (!QUEUE.length) return;
 
-            // Cached queues start the real media request immediately inside this tap.
-            if (QUEUE.length) {
-                if (IDX < 0 || !QUEUE[IDX]) IDX = 0;
-                const selected = QUEUE[IDX];
-                const preflight = selected && STREAM_PREFLIGHTS.get(String(selected.id));
-                if (preflight && !preflight.promise && preflight.kind === 'hls') {
-                    primeSilentAudioElementForGesture();
-                }
-                LYRICS_FETCHED_ID = null;
-                updateQueue();
-                store.set('waveQueue', QUEUE);
-                store.set('waveWarmTrack', selected);
-                playCurrent();
-                return;
-            }
+            if (IDX < 0 || !QUEUE[IDX]) IDX = 0;
+            LYRICS_FETCHED_ID = null;
+            updateQueue();
+            store.set('waveQueue', QUEUE);
+            store.set('waveWarmTrack', QUEUE[IDX]);
 
-            // First launch may have no cached track until SoundCloud likes arrive.
-            primeSilentAudioElementForGesture();
+            // The Widget is preloaded during app startup; issue load/play directly
+            // from the user's tap instead of unlocking an unrelated silent audio.
+            playCurrent();
         }
 
-                function playCurrent() {
+        function playCurrent() {
             if (IDX < 0 || !QUEUE[IDX]) return;
             if (!AUDIO_EL) bindAudioEvents();
 
             const track = QUEUE[IDX];
             const trackId = String(track.id);
             if (SC_WIDGET_ACTIVE && PLAYING && SC_WIDGET_TRACK_ID === trackId) return;
-            if (!SC_WIDGET_ACTIVE && PLAYING &&
-                AUDIO_EL.dataset.trackId === trackId && AUDIO_EL.src &&
-                !AUDIO_EL.paused && !AUDIO_EL.ended && !AUDIO_EL.error) return;
-            const alreadyHasCurrentSource = AUDIO_EL.dataset.trackId === trackId &&
-                !!AUDIO_EL.src && !AUDIO_EL.ended && !AUDIO_EL.error &&
-                ['progressive', 'hls'].includes(AUDIO_EL.dataset.streamMode);
-            const upcomingPreflight = STREAM_PREFLIGHTS.get(trackId);
-            if (!PRIMING && !PLAYING && !alreadyHasCurrentSource && upcomingPreflight &&
-                !upcomingPreflight.promise && upcomingPreflight.kind === 'hls' &&
-                !HLS_FAILED_IDS.has(trackId)) {
-                primeSilentAudioElementForGesture();
-            }
-            const wasPriming = PRIMING;
-            PRIMING = false;
+
+            const token = ++LOAD_TOKEN;
             STARTED = false;
+            WANT_PLAY = true;
+            PLAYING = false;
+            SC_WIDGET_PAUSED_BY_USER = false;
+            SC_WIDGET_RETRY_COUNT = 0;
+            clearTimeout(SC_WIDGET_WATCHDOG);
             updateNow();
             showPlayer();
 
-            // The warmed official frame is not the normal playback engine.
-            // Keep it idle unless this track actually needs the protected fallback.
-            clearOfficialWidget();
-
-            if (!wasPriming && AUDIO_EL.dataset.trackId === trackId &&
-                AUDIO_EL.src && !AUDIO_EL.ended && !AUDIO_EL.error &&
-                AUDIO_EL.dataset.streamMode !== 'failed') {
-                WANT_PLAY = true;
-                playAudioElement('resume', null, () => isCurrentAudioLoad(false));
-                return;
-            }
-
-            const token = ++LOAD_TOKEN;
-            WANT_PLAY = false;
-            PLAYING = false;
-            document.body.classList.remove('playing');
-            $('#bPlay').innerHTML = ic('play');
-            clearHlsPlayback();
-            AUDIO_EL.dataset.loadToken = String(token);
-            AUDIO_EL.dataset.trackId = trackId;
-            AUDIO_EL.dataset.activeSrc = '';
-            AUDIO_EL.dataset.streamMode = 'progressive';
-            AUDIO_EL.pause();
-            AUDIO_EL.removeAttribute('src');
-            AUDIO_EL.load();
-
-            const preflight = STREAM_PREFLIGHTS.get(trackId);
-            if (preflight && !preflight.promise && preflight.kind === 'widget') {
-                WANT_PLAY = true;
-                showOfficialWidget(track, token, 'drm-protected');
-                return;
-            }
-            if (preflight && !preflight.promise && preflight.kind === 'hls') {
-                const hasProgressive = !!(preflight.info && Array.isArray(preflight.info.formats) &&
-                    preflight.info.formats.some(value => String(value).startsWith('progressive/')));
-                WANT_PLAY = true;
-                if (HLS_FAILED_IDS.has(trackId)) {
-                    if (!hasProgressive) showOfficialWidget(track, token, 'hls-retry-failed');
-                    else {
-                        AUDIO_EL.dataset.streamMode = 'progressive';
-                        WANT_PLAY = true;
-                    }
-                    if (!hasProgressive) return;
-                } else {
-                    startHlsFallback(track, token, 415, !hasProgressive);
-                    return;
-                }
-            }
-
-            try {
-                const source = streamURLForTrack(track);
-                AUDIO_EL.volume = Math.max(0, Math.min(1, PREFS.volume / 100));
-                AUDIO_EL.src = source;
-                AUDIO_EL.dataset.activeSrc = AUDIO_EL.src;
-                AUDIO_EL.load();
-                WANT_PLAY = true;
-                playAudioElement('progressive', null, () =>
-                    token === LOAD_TOKEN && isCurrentAudioLoad(true));
-            } catch (error) {
-                WANT_PLAY = false;
-                AUDIO_EL.dataset.activeSrc = '';
-                AUDIO_EL.dataset.streamMode = 'failed';
-                $('#bPlay').innerHTML = ic('play');
-                if (!CFG.client_id) {
-                    showOfficialWidget(track, token, 'client-id-unavailable');
-                } else {
-                    toast(error.message || 'Не удалось запустить аудио.', true);
-                }
-            }
+            // SoundCloud itself resolves progressive/HLS/DRM formats. The app
+            // never downloads or decodes track audio in the normal playback path.
+            showOfficialWidget(track, token, 'app-player');
         }
 
-                function nextTrack() {
+        function nextTrack() {
             stopLyricsLoop();
             LYRICS_FETCHED_ID = null;
             if (IDX + 1 < QUEUE.length) {
@@ -3924,8 +3853,7 @@
                 updateNow();
                 updateQueue();
                 schedulePlay();
-                preflightQueuePlayback(QUEUE).catch(error =>
-                    console.warn('[SCWave] rolling playback preflight failed:', error));
+// Stream probing is no longer part of the playback path.
             } else {
                 buildWave();
                 return;
@@ -4045,8 +3973,7 @@
                         store.set('waveWarmTrack', QUEUE[0]);
                         showPlayer();
                         updateNow();
-                        preflightQueuePlayback(QUEUE).catch(error =>
-                            console.warn('[SCWave] playback preflight queue failed:', error));
+// Stream probing is no longer part of the playback path.
                         playCurrent();
                         playbackRequested = WANT_PLAY;
                         playbackCheck = playbackRequested && !PLAYING
@@ -4116,8 +4043,7 @@
                     updateQueue();
                     store.set('waveQueue', QUEUE);
                     store.set('waveWarmTrack', QUEUE[0]);
-                    preflightQueuePlayback(QUEUE).catch(error =>
-                        console.warn('[SCWave] recommendation preflight failed:', error));
+// Stream probing is no longer part of the playback path.
                 } else if (playbackRequested || PLAYING) {
                     store.set('waveQueue', QUEUE);
                     if (QUEUE[IDX]) store.set('waveWarmTrack', QUEUE[IDX]);
