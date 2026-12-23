@@ -2996,8 +2996,9 @@
         }
 
                 function hlsURLForTrack(track) {
-            // Relative path on the Worker's own origin.
-            return '/api/stream-hls/' + encodeURIComponent(track.id) + '?client_id=' + encodeURIComponent(CFG.client_id);
+            // The Worker can resolve its own client_id; do not delay playback on the browser-side lookup.
+            const path = '/api/stream-hls/' + encodeURIComponent(track.id);
+            return CFG.client_id ? path + '?client_id=' + encodeURIComponent(CFG.client_id) : path;
         }
 
         function classifyStreamPlayback(info) {
@@ -3020,7 +3021,7 @@
         }
 
         function preflightTrackPlayback(track) {
-            if (!track || !track.id || !CFG.client_id) return Promise.resolve(null);
+            if (!track || !track.id) return Promise.resolve(null);
             const id = String(track.id);
             const existing = STREAM_PREFLIGHTS.get(id);
             if (existing && existing.promise) return existing.promise;
@@ -3029,8 +3030,9 @@
             }
 
             const entry = { kind: 'checking', info: null, checkedAt: 0, promise: null };
-            entry.promise = fetch('/api/stream-status/' + encodeURIComponent(id) +
-                '?client_id=' + encodeURIComponent(CFG.client_id), { cache: 'no-store' })
+            const statusURL = '/api/stream-status/' + encodeURIComponent(id) +
+                (CFG.client_id ? '?client_id=' + encodeURIComponent(CFG.client_id) : '');
+            entry.promise = fetch(statusURL, { cache: 'no-store' })
                 .then(async response => {
                     let info = {};
                     try { info = await response.json(); } catch (error) {
@@ -3485,11 +3487,13 @@
 
         function showStreamFailure(track, code) {
             const diagnosisToken = LOAD_TOKEN;
-            const statusURL = track && CFG.client_id
-                ? '/api/stream-status/' + encodeURIComponent(track.id) + '?client_id=' + encodeURIComponent(CFG.client_id)
+            const statusURL = track
+                ? '/api/stream-status/' + encodeURIComponent(track.id) +
+                    (CFG.client_id ? '?client_id=' + encodeURIComponent(CFG.client_id) : '')
                 : '';
             if (!statusURL) {
-                showOfficialWidget(track, diagnosisToken, 'client-id-unavailable');
+                WANT_PLAY = false;
+                toast('Не выбран трек для диагностики потока.', true);
                 return;
             }
             fetch(statusURL, { cache: 'no-store' }).then(async response => {
@@ -3549,11 +3553,6 @@
                 if (hlsOnly) showOfficialWidget(track, token, 'hls-retry-failed');
                 return;
             }
-            if (!CFG.client_id) {
-                showOfficialWidget(track, token, 'client-id-unavailable');
-                return;
-            }
-
             WANT_PLAY = true;
             if (hlsOnly) HLS_ONLY_IDS.add(trackId);
             else HLS_ONLY_IDS.delete(trackId);
@@ -3673,9 +3672,9 @@
 
                 function streamURLForTrack(track) {
             if (!track || !track.id) throw new Error('Не выбран трек');
-            if (!CFG.client_id) throw new Error('Не найден SoundCloud client_id. Обнови страницу и попробуй снова.');
-            // Relative path: the Worker proxies the SoundCloud audio (Range included).
-            return '/api/stream/' + encodeURIComponent(track.id) + '?client_id=' + encodeURIComponent(CFG.client_id);
+            // The Worker resolves client_id server-side when the browser has not cached it yet.
+            const path = '/api/stream/' + encodeURIComponent(track.id);
+            return CFG.client_id ? path + '?client_id=' + encodeURIComponent(CFG.client_id) : path;
         }
 
         function schedulePlay() {
