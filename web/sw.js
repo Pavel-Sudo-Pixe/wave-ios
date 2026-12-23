@@ -1,4 +1,4 @@
-const CACHE_NAME = "scwave-shell-v30";
+const CACHE_NAME = "scwave-shell-v31";
 const SHELL = ["./index.html", "./manifest.webmanifest", "./icon.svg", "./web-bridge.js"];
 
 async function refreshRequest(request, cache, cacheKey = request) {
@@ -32,20 +32,38 @@ self.addEventListener("fetch", event => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin || url.pathname.includes("/api/")) return;
 
+  // Navigation is network-first so Telegram never keeps showing an old player
+  // shell after a deployment. The cache is only an offline/timeout fallback.
+  if (request.mode === "navigate") {
+    event.respondWith((async () => {
+      const cache = await caches.open(CACHE_NAME);
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 8000);
+      try {
+        const freshRequest = new Request(request, {
+          cache: "reload",
+          signal: controller.signal
+        });
+        return await refreshRequest(freshRequest, cache, "./index.html");
+      } catch (_) {
+        return (await cache.match("./index.html")) || Response.error();
+      } finally {
+        clearTimeout(timeout);
+      }
+    })());
+    return;
+  }
+
   event.respondWith((async () => {
     const cache = await caches.open(CACHE_NAME);
-    const cacheKey = request.mode === "navigate" ? "./index.html" : request;
-    const cached = await cache.match(cacheKey);
-
-    // Return the local shell immediately on repeat launches. Network refreshes
-    // happen in the background and become available on the next navigation.
+    const cached = await cache.match(request);
     if (cached) {
-      event.waitUntil(refreshRequest(request, cache, cacheKey).catch(() => {}));
+      event.waitUntil(refreshRequest(request, cache).catch(() => {}));
       return cached;
     }
 
     try {
-      return await refreshRequest(request, cache, cacheKey);
+      return await refreshRequest(request, cache);
     } catch (_) {
       return (await cache.match("./index.html")) || Response.error();
     }
