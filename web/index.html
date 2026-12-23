@@ -2401,10 +2401,12 @@
                 const results = cachedPreflight
                     ? await cachedPreflight
                     : await preflightQueuePlayback(QUEUE);
-                const first = QUEUE[0];
-                const firstInfo = first && STREAM_PREFLIGHTS.get(String(first.id));
-                if (IDX < 0 && firstInfo && firstInfo.kind === 'widget') {
-                    prewarmSoundCloudPlayer(first);
+                const protectedTrack = QUEUE.slice(Math.max(0, IDX + 1)).find(track => {
+                    const info = STREAM_PREFLIGHTS.get(String(track.id));
+                    return info && info.kind === 'widget';
+                });
+                if (IDX < 0 && !WANT_PLAY && protectedTrack) {
+                    prewarmSoundCloudPlayer(protectedTrack);
                 }
                 return results;
             }
