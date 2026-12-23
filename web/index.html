@@ -2341,7 +2341,7 @@
         }
 
         async function scLikes(uid) {
-            const res = await scReq('GET', `/users/${uid}/track_likes`, { limit: 200 });
+            const res = await scReq('GET', `/users/${uid}/track_likes`, { limit: 30 });
             return res.collection || [];
         }
 
