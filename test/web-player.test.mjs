@@ -25,3 +25,13 @@ test("SoundCloud widget stays hidden but is used as the playback engine", () => 
   assert.match(html, /token === LOAD_TOKEN/);
   assert.doesNotMatch(html, /scWidgetLabel|scWidgetOpen/);
 });
+
+test("track skips reuse the existing SoundCloud iframe and request autoplay", () => {
+  assert.match(html, /SC_WIDGET\.load\(trackUrl, widgetOptionsForTrack\(\)\)/);
+  assert.match(html, /SC_WIDGET_FRAME && SC_WIDGET/);
+  assert.match(html, /function widgetOptionsForTrack\(\)[\s\S]*?auto_play:\s*true/);
+  assert.match(html, /if \(!isCurrent\(\) \|\| SC_WIDGET_LOADING\) return/);
+  assert.match(html, /SC_WIDGET_FRAME = iframe/);
+  assert.match(html, /SC_WIDGET_FRAME = null/);
+  assert.doesNotMatch(html, /previousFrame\.remove\(\)/);
+});
