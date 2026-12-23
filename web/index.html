@@ -3062,18 +3062,19 @@
             };
         }
 
-        function loadTrackInSoundCloudWidget(track, token) {
+        function loadTrackInSoundCloudWidget(track, token, forceReload = false) {
             if (!track || !SC_WIDGET || !SC_WIDGET_READY || token !== LOAD_TOKEN) return false;
             const trackId = String(track.id);
             const trackUrl = track.url || track.permalink_url ||
                 ('https://api.soundcloud.com/tracks/' + encodeURIComponent(track.id));
 
-            const alreadyLoaded = SC_WIDGET_LOADED_TRACK_ID === trackId && !SC_WIDGET_LOADING;
+            const alreadyLoaded = SC_WIDGET_LOADED_TRACK_ID === trackId &&
+                !SC_WIDGET_LOADING && !forceReload;
             SC_WIDGET_TOKEN = token;
             SC_WIDGET_TRACK = track;
             SC_WIDGET_TRACK_ID = trackId;
             SC_WIDGET_POSITION = 0;
-            SC_WIDGET_LOADING = !alreadyLoaded;
+            SC_WIDGET_LOADING = !alreadyLoaded || forceReload;
             WANT_PLAY = true;
             PLAYING = false;
             STARTED = false;
@@ -3241,9 +3242,10 @@
             if (SC_WIDGET_FRAME && SC_WIDGET) {
                 if (!prewarming && SC_WIDGET_READY) {
                     if (sameLoadedTrack) {
-                        SC_WIDGET_LOADING = false;
-                        try { SC_WIDGET.play(); }
-                        catch (error) { console.warn('[SCWave] play preloaded item failed:', error); }
+                        // A preloaded item was created with auto_play=false.
+                        // Reload this same URL inside the existing iframe with
+                        // auto_play=true; mobile WebViews may reject play() alone.
+                        loadTrackInSoundCloudWidget(track, token, true);
                     } else {
                         loadTrackInSoundCloudWidget(track, token);
                     }
